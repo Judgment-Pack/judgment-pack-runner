@@ -22,6 +22,34 @@ func profilesUsed(m InputMapping, profiles []InputProfile) []InputProfile {
 	}
 	return out
 }
+
+// releaseRequestForms holds each operation request of a saved release's
+// mapping to what the profile the release froze allows (profileRequestForm),
+// so that a release saved under an earlier Runner, whose request this one
+// refuses, does not become a job whose every run fails profile-mismatch. A
+// source whose profile the release does not hold is left to the checks that
+// read the profile itself. The refusal is the request's own message, as the
+// input endpoints give it (invalid_source_input), and carries profile-mismatch.
+func releaseRequestForms(r Release) error {
+	if r.InputMapping == nil || !r.InputMapping.dialect() {
+		return nil
+	}
+	for _, source := range r.InputMapping.Sources {
+		if source.Kind != "operation" {
+			continue
+		}
+		for _, profile := range r.InputProfiles {
+			if profile.ID != source.Profile {
+				continue
+			}
+			if e := profileRequestForm(source, profile, *r.InputMapping); e != nil {
+				return inputProblemOf(e.Error(), e)
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) checkReleaseProfiles(r Release) error {
 	if r.InputMapping == nil || !r.InputMapping.dialect() {
 		return nil

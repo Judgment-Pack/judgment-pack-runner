@@ -413,6 +413,9 @@ func (s *Service) createJobPaged(by requester, name, releaseID, scope string, c 
 	// answer given inside the transaction, which reads only the store
 	// (docs/design/store-postgresql.md, D2).
 	setAside := s.refuseSetAsideMapping(r.InputMapping)
+	// Likewise a request of the release that its profile no longer allows
+	// (releaseRequestForms): refused for a new job, as a set-aside profile is.
+	formRefused := releaseRequestForms(r)
 	var made Job
 	err = held.update(func(tx runTx) error {
 		stored, err := tx.jobCreation(releaseID)
@@ -448,6 +451,9 @@ func (s *Service) createJobPaged(by requester, name, releaseID, scope string, c 
 		// makes no new job; a job made from it before is returned as it was.
 		if setAside != nil {
 			return setAside
+		}
+		if formRefused != nil {
+			return formRefused
 		}
 		if err = admitJobPack(tx, r); err != nil {
 			return err
