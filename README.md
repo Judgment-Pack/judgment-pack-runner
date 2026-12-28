@@ -363,18 +363,21 @@ cannot change an existing job. Create and review a new job for changed policy.
 The evaluator is selected by the Core version the pack declares as `specVersion`, exactly:
 Runtime's **experimental JPS 0.2.0-draft** contract or its Core 0.3.0 contract, outputVersion 2,
 on ordinary runs and on the exact selected retained-column path (Spec v0.3.0) alike, and its
-Core 0.5.0 contract (Spec v0.5.0: annotations and value sets) on ordinary runs only. Core 0.3.0
-needs a pinned Runtime that evaluates it, such as v0.39.0. Core 0.5.0 needs one that says so in
-its own `version --format json` answer, by listing 0.5.0 among its `supportedSpecVersions` and
-as an evaluator capability with no `stage` whose `supportedProfiles` lists `base`, as v0.44.0
-and later do. Runner asks before the Runtime is given the pack, and reads the answer exactly: a
-duplicated member, or a member named as one of these but for case, is not read as a yes. An
-answer that does not say so, or that cannot be read, refuses the check as 422
-`runtime_core_unsupported`, and no release is saved. A Runtime that does not read 0.5.0
-therefore never reports such a pack as invalid. In a workflow stage whose pack declares a Core
-other than 0.2.0-draft, a Core evaluation error is recorded as an interrupted attempt; this is
-tracked in #234. The selected path refuses a 0.5.0 pack by
-name, as 422 `invalid_pack`: the companion it installs is written against Core 0.3.0. No pack is
+Core 0.5.0 contract (Spec v0.5.0: annotations and value sets) and Core 0.6.0 contract (Spec
+v0.6.0, whose Core rules are 0.5.0's) on ordinary runs only. Core 0.3.0 needs a pinned Runtime
+that evaluates it, such as v0.39.0. Core 0.5.0 needs one that says so in its own
+`version --format json` answer, by listing 0.5.0 among its `supportedSpecVersions` and as an
+evaluator capability with no `stage` whose `supportedProfiles` lists `base`, as v0.44.0 and
+later do; Core 0.6.0 needs one that says the same of 0.6.0, as v0.54.0 and later do. A Runtime
+that says it of 0.5.0 alone does not read a 0.6.0 pack. Runner asks before the Runtime is given
+the pack, and reads the answer exactly: a duplicated member, or a member named as one of these
+but for case, is not read as a yes. An answer that does not say so, or that cannot be read,
+refuses the check as 422 `runtime_core_unsupported`, naming the version, and no release is
+saved. A Runtime that does not read 0.5.0 or 0.6.0 therefore never reports such a pack as
+invalid. In a workflow stage whose pack declares a Core other than 0.2.0-draft, a Core
+evaluation error is recorded as an interrupted attempt; this is tracked in #234. The selected
+path refuses a 0.5.0 or 0.6.0 pack by name, as 422 `invalid_pack`: the companion it installs is
+written against Core 0.3.0. No pack is
 ever upgraded: Runner gives the Runtime the release's pack unchanged, refuses an answer that
 names another Core version, and binds responses, release tests and replay to the retained pack's
 version. Each run's result and audit record name the version (`evaluatorSpecVersion`), and

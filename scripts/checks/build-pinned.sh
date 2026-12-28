@@ -32,14 +32,15 @@ fetch_pin() {
 # which the binding tests need (#55). A pin moved to a Runtime without
 # `jpack audit` or `--binding` would skip them again, and the step after
 # the tests fails if any of them does not pass.
-# The tested Runtime: published v0.46.0 (the signed tag's commit), moved
-# from 09206e7 (main at runtime #291, contained in v0.38.0).
-fetch_pin judgment-pack-runtime d780245fbc5545b70aeebf7e4d6f5493234a644a "$root/.ci/runtime"
+# The tested Runtime: published v0.54.0 (the signed tag's commit), moved
+# from v0.46.0 (d780245), which was moved from 09206e7 (main at runtime
+# #291, contained in v0.38.0) (#315).
+fetch_pin judgment-pack-runtime 94625cd284dd29d84f21566462f224c76783a3df "$root/.ci/runtime"
 # The build names the pin's release, as the release build does, so a
 # test can tell what the Runtime under test answers by its release
 # (TestTheRuntimesVerifierReadsTheChainOfRuns). Whoever moves the pin
 # moves the version with it.
-(cd "$root/.ci/runtime" && go build -trimpath -ldflags "-X github.com/Judgment-Pack/judgment-pack-runtime/internal/result.CLIVersion=0.46.0" -o "$bin/jpack" ./cmd/jpack)
+(cd "$root/.ci/runtime" && go build -trimpath -ldflags "-X github.com/Judgment-Pack/judgment-pack-runtime/internal/result.CLIVersion=0.54.0" -o "$bin/jpack" ./cmd/jpack)
 
 # Dedicated retained-column companion: published v0.39.0 (the signed tag's
 # commit). Its exact Spec v0.3.0/Base report (selector retained-column/1@27cb29bf)
@@ -70,9 +71,28 @@ fetch_pin judgment-pack-runtime 6a210acea89c4c71dadf5cf3d024f6f09434d5e7 "$root/
 # companion stay where they are: neither says it evaluates Core 0.5.0, and
 # TestCore050RefusedByARealRuntimeThatDoesNotSayItEvaluatesIt needs them not to.
 # A pin moved to a Runtime that does not say it evaluates 0.5.0 fails the
-# test, and the step after the tests fails if it does not pass.
+# test, and the step after the tests fails if it does not pass. It does not
+# say it evaluates Core 0.6.0, and
+# TestCore060RefusedByARealRuntimeThatDoesNotSayItEvaluatesIt needs it not to.
 fetch_pin judgment-pack-runtime 8955c9f3eb1faaf52378c292329f2b476d528d94 "$root/.ci/runtime-core050"
 (cd "$root/.ci/runtime-core050" && go build -trimpath -ldflags "-X github.com/Judgment-Pack/judgment-pack-runtime/internal/result.CLIVersion=0.44.0" -o "$bin/jpack-core050" ./cmd/jpack)
+
+# The first Runtime that reads and evaluates Core 0.6.0 (Spec v0.6.0, whose
+# Core rules are 0.5.0's; runtime ADR-0104): published v0.54.0 (the signed
+# tag's commit). Its version answer lists 0.6.0 among its
+# supportedSpecVersions and as an evaluator capability with no stage, which
+# Runner asks for before it gives a Runtime a 0.6.0 pack (#315), so
+# TestOrdinaryCore060RealRuntimeSideBySide runs 0.2.0-draft, 0.3.0, 0.5.0 and
+# 0.6.0 side by side through it. It is the tested Runtime's commit today and
+# is pinned apart, as the Core 0.5.0 companion is, so a later move of the
+# tested Runtime leaves the test on the release it names. The Core 0.5.0
+# companion, the earlier Runtime and the retained-column companion stay where
+# they are: none says it evaluates Core 0.6.0, and
+# TestCore060RefusedByARealRuntimeThatDoesNotSayItEvaluatesIt needs them not
+# to. A pin moved to a Runtime that does not say it evaluates 0.6.0 fails the
+# test, and the step after the tests fails if it does not pass.
+fetch_pin judgment-pack-runtime 94625cd284dd29d84f21566462f224c76783a3df "$root/.ci/runtime-core060"
+(cd "$root/.ci/runtime-core060" && go build -trimpath -ldflags "-X github.com/Judgment-Pack/judgment-pack-runtime/internal/result.CLIVersion=0.54.0" -o "$bin/jpack-core060" ./cmd/jpack)
 
 # Test-only old companion: its current-store refusal is part of the
 # explicit manual-store preparation contract, not a release dependency.
