@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // Runner's path domain (#202): every host path and every stored input root
@@ -462,5 +464,94 @@ func TestAnUnreadableBoundRootIsNotReportedAbsent(t *testing.T) {
 	}
 	if status = statusOf(t, s); status.Exists == nil || !*status.Exists || status.Unreadable != nil {
 		t.Fatalf("status after the permission is restored: %+v", status)
+	}
+}
+
+// A bound input root on a mount that does not answer does not hold the status
+// reply: the status read is given a deadline, and the root is reported as one
+// whose status could not be read, which says nothing about whether it exists.
+// However many replies are asked for meanwhile, one read is made, and it ends
+// when the mount answers; the reply after that is as it was before (#209).
+func TestTheStatusDoesNotWaitForAHungInputRoot(t *testing.T) {
+	root := relocationTempDir(t)
+	release := make(chan struct{})
+	// finished is closed when the first, hung read returns, so that nothing of
+	// the test outlives it.
+	finished := make(chan struct{})
+	var mu sync.Mutex
+	var reads int
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		mu.Lock()
+		started := reads > 0
+		mu.Unlock()
+		if started {
+			<-finished
+		}
+	})
+	cfg := journalConfig(t)
+	cfg.InputRoot = root
+	s := openJournal(t, cfg)
+	defer s.Close()
+	s.rootStat.deadline = 50 * time.Millisecond
+	s.rootStat.read = func(path string) (fs.FileInfo, error) {
+		mu.Lock()
+		reads++
+		first := reads == 1
+		mu.Unlock()
+		if first {
+			defer close(finished)
+		}
+		<-release
+		return os.Stat(path)
+	}
+	for i := 0; i < 3; i++ {
+		began := time.Now()
+		status := statusOf(t, s)
+		if took := time.Since(began); took > 5*time.Second {
+			t.Fatal("the status waited for the input root:", took)
+		}
+		if status.Replacement == nil || *status.Replacement || status.Exists != nil || status.Unreadable == nil || !*status.Unreadable {
+			t.Fatalf("status does not say the bound root could not be read: %+v", status)
+		}
+	}
+	if binding := s.InputRootBinding(); binding.Exists || !binding.Unreadable {
+		t.Fatalf("the binding does not say the root could not be read: %+v", binding)
+	}
+	mu.Lock()
+	n := reads
+	mu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d status reads of a hung root were left running, not one", n)
+	}
+	close(release)
+	<-finished
+	if status := statusOf(t, s); status.Exists == nil || !*status.Exists || status.Unreadable != nil {
+		t.Fatalf("status after the mount answered: %+v", status)
+	}
+}
+
+// A bound root with a regular file where a parent directory should be is
+// absent, as any path that does not exist is, and not a root whose status
+// could not be read (#209).
+func TestAnInputRootBelowAFileIsAbsentNotUnreadable(t *testing.T) {
+	file := filepath.Join(relocationTempDir(t), "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := journalConfig(t)
+	cfg.InputRoot = filepath.Join(file, "project")
+	s := openJournal(t, cfg)
+	defer s.Close()
+	status := statusOf(t, s)
+	if status.Exists == nil || *status.Exists || status.Unreadable != nil {
+		t.Fatalf("status does not say the bound root is absent: %+v", status)
+	}
+	if binding := s.InputRootBinding(); binding.Exists || binding.Unreadable {
+		t.Fatalf("the binding is not absent: %+v", binding)
 	}
 }

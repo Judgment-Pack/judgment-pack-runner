@@ -83,7 +83,7 @@ func manualRelease(r Release) bool {
 	// A release checked against a supplied reviewed set, before the
 	// installation admitted manually, still holds the lock it was checked
 	// against, as evaluate requires of every other attempt (reviewed_set.go).
-	if r.SuppliedReviewedSet != nil && !heldToSuppliedReviewedSet(r) {
+	if keepsUnheldReviewedSet(r) {
 		return false
 	}
 	return r.SchemaVersion == "1" && r.Dialect == nil && len(r.InputProfiles) == 0 && len(r.MappingWarnings) == 0 && r.InputMapping == nil && r.Sample.Source == nil && r.Sample.Preparation == nil && validDigest(r.PackDigest) && digest([]byte(r.Pack)) == r.PackDigest && validDigest(r.RuntimeDigest) && releaseReady(r)

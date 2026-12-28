@@ -46,7 +46,7 @@ func (s *Service) workflowDriver(store *workflowStore) workflowDriver {
 			if err != nil {
 				// The exact complete stdout is retained independently; diagnostics are
 				// never parsed into an invented Core evaluation error.
-				if raw, readErr := readLimit(filepath.Join(directory, "evaluation.stdout"), maxOutput); readErr == nil && workflowEvaluationError(raw) {
+				if raw, readErr := readLimit(filepath.Join(directory, "evaluation.stdout"), maxOutput); readErr == nil && workflowEvaluationError(raw, []byte(release.Pack)) {
 					answer.ErrorEnvelope = raw
 				}
 			}

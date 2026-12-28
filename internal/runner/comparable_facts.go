@@ -75,7 +75,11 @@ var (
 // runtimeReadsComparableFacts asks the pinned Runtime, invoked in dir, whether
 // it reads the configVersion requireComparableFacts needs: its packs schema
 // answer must list it among supportedConfigVersions. An answer that cannot be
-// read, or that does not list it, refuses; neither is taken for a yes.
+// read, or that does not list it, refuses; neither is taken for a yes. An
+// invocation that did not exit, because the Runtime could not start, was
+// stopped or was still running at the deadline, gave no answer to read, which
+// says nothing about what the Runtime supports: it is Runner's own fault
+// (500 store_error), as a packs covers invocation that did not exit is.
 func (s *Service) runtimeReadsComparableFacts(ctx context.Context, dir string) error {
 	out, err := s.invoke(ctx, s.runtime, dir, "config-schema", "packs", "schema", "--format", "json")
 	var answer struct {
@@ -83,6 +87,9 @@ func (s *Service) runtimeReadsComparableFacts(ctx context.Context, dir string) e
 		Command       string   `json:"command"`
 		Status        string   `json:"status"`
 		Supported     []string `json:"supportedConfigVersions"`
+	}
+	if err != nil && exitStatus(err) == -1 {
+		return err
 	}
 	if err != nil || json.Unmarshal(out, &answer) != nil || answer.OutputVersion != "2" || answer.Command != "packs schema" || answer.Status != "valid" || !slices.Contains(answer.Supported, comparableFactsConfigVersion) {
 		return errComparableFactsUnsupported

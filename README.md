@@ -320,8 +320,15 @@ paged, `paging_source_unknown`; a parameter the source's request does not carry,
 Gateway connections is never paged, `paging_durable_unsupported`. Each page is
 asked in one session and kept as its own receipt; the cursor advances only when
 the run made from the occurrence completes, and a failed or interrupted run
-leaves it. `GET /v1/jobs/{job}/cursors` answers each paged source's cursor: its
-kind, its value, the run that last moved it and when, and whether its window is
+leaves it. A read that stops at the dialect's `maxPages` moves nothing and is
+held (`held: "bound"`), unless the rule also names `position` and
+`positionFirst`, a string case parameter the request carries at the member its
+next reference fills: the read is then left unfinished at the next reference
+its last page named, for a window or a change cursor, and the next run
+continues from it, so that a feed longer than `maxPages` is read over several
+runs, `maxPages` pages each, and the cursor moves when a run reads its last
+page. `GET /v1/jobs/{job}/cursors` answers each paged source's cursor: its
+kind, its value, the run that last moved it and when, and whether a read is
 unfinished. An occurrence's `paging` and a run's paged read say what was read;
 pages held for a throttled attempt are kept on the record, private, and no route
 serves them. An `occurrence.ready` entry that names a source in `fullReRead` or
@@ -819,8 +826,10 @@ try. `GET /v1/status` reports `inputRootReplacementCharacter`, true when the bou
 input root contains U+FFFD, and `inputRootExists`, true when it exists as a
 directory, whenever an input root is bound. When the root's status cannot be read
 for a reason other than its absence, such as a permission refused on a directory
-above it, `inputRootUnreadable` is `true` in place of `inputRootExists`: Runner does
-not report such a root as absent. When the binding contains U+FFFD, Runner says so
+above it, or when the read does not return within two seconds, as one on a mount
+that does not answer does not, `inputRootUnreadable` is `true` in place of
+`inputRootExists`: Runner does not report such a root as absent, and the status is
+answered meanwhile. A regular file where a parent directory should be is an absence. When the binding contains U+FFFD, Runner says so
 on standard error as it opens, with whether the bound root exists or could not be
 read, and a Go host reads the same from `Service.InputRootBinding`. A literal U+FFFD in a
 valid path is kept, compared, relocated and replayed byte for byte.

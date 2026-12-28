@@ -148,6 +148,13 @@ func heldToSuppliedReviewedSet(r Release) bool {
 	return set != nil && decisionID.MatchString(set.ID) && len(set.Lock) > 0 && digest([]byte(set.Lock)) == set.LockDigest
 }
 
+// keepsUnheldReviewedSet says whether a release keeps a supplied reviewed set
+// whose lock is not the bytes its digest names. Such a release is refused
+// wherever it is read.
+func keepsUnheldReviewedSet(r Release) bool {
+	return r.SuppliedReviewedSet != nil && !heldToSuppliedReviewedSet(r)
+}
+
 // coveredBy writes set's lock into the release's directory, dir, which holds
 // the release's pack as pack.json, and asks the pinned Runtime whether the
 // lock covers that pack's exact bytes under set's id. It returns what the

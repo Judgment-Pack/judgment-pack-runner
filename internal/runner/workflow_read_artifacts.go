@@ -113,7 +113,7 @@ func workflowReaderArtifactForm(path string, raw []byte, parsed map[string]any, 
 			return malformed()
 		}
 	case strings.HasSuffix(path, "/evaluation-error.json"):
-		if !workflowEvaluationError(raw) {
+		if !workflowEvaluationError(raw, pack) {
 			return malformed()
 		}
 	}
@@ -241,7 +241,7 @@ func (r *workflowReader) attemptForm(index, j int, attempt workflowAttempt) erro
 	if attempt.EvaluationErrorDigest != nil {
 		a.evaluationError = r.file(base+"evaluation-error.json", true)
 		r.w.Artifacts["evaluation-error/"+*attempt.EvaluationErrorDigest] = a.evaluationError
-		if a.evaluationError != nil && !workflowEvaluationError(a.evaluationError) {
+		if a.evaluationError != nil && !workflowEvaluationError(a.evaluationError, r.stages[r.w.stageIndex(instance.Stage)].pack) {
 			return workflowRefusal(codeMalformed)
 		}
 	}
