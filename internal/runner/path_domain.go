@@ -17,6 +17,9 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 	"unicode/utf8"
 )
 
@@ -120,13 +123,92 @@ func checkStoredBinding(binding string) error {
 	return fmt.Errorf("the store's inputRoot binding %q is outside Runner's path domain (valid UTF-8, no NUL); Runner does not guess the path it stood for and opens or relocates nothing (%s)", binding, code)
 }
 
+// inputRootStatDeadline bounds the status read of the bound input root that
+// GET /v1/status and the boot line make. A root on a mount that does not
+// answer would otherwise hold the status reply, and the health probe with it,
+// until the read returned.
+const inputRootStatDeadline = 2 * time.Second
+
+// errInputRootStatDeadline is the answer of a status read that did not return
+// within its deadline. It is neither an absence nor a directory: the
+// binding reports it as unreadable, so that whether the root exists is not
+// known, as for any other read that fails for a reason but its absence.
+var errInputRootStatDeadline = errors.New("the status of the bound input root did not return in time")
+
+// rootStatProbe runs the status read of the input root at most once at a time.
+// The read of a hung mount cannot be cancelled, so it is left running and
+// every reply that arrives meanwhile waits on that same read for its own
+// deadline: a root that never answers costs one goroutine, not one for each
+// status request, and the goroutine ends when the mount answers or fails.
+//
+// Its zero value reads with os.Stat under inputRootStatDeadline; a test sets
+// read and deadline before the first status.
+type rootStatProbe struct {
+	mu       sync.Mutex
+	call     *rootStatCall
+	read     func(string) (fs.FileInfo, error)
+	deadline time.Duration
+}
+
+type rootStatCall struct {
+	done chan struct{}
+	info fs.FileInfo
+	err  error
+}
+
+func (p *rootStatProbe) reader() func(string) (fs.FileInfo, error) {
+	if p.read == nil {
+		return os.Stat
+	}
+	return p.read
+}
+
+func (p *rootStatProbe) limit() time.Duration {
+	if p.deadline == 0 {
+		return inputRootStatDeadline
+	}
+	return p.deadline
+}
+
+// stat is the status read of root, or errInputRootStatDeadline when that read
+// has not returned within the deadline.
+func (p *rootStatProbe) stat(root string) (fs.FileInfo, error) {
+	read, deadline := p.reader(), p.limit()
+	p.mu.Lock()
+	call := p.call
+	if call == nil {
+		call = &rootStatCall{done: make(chan struct{})}
+		p.call = call
+		go func(call *rootStatCall, read func(string) (fs.FileInfo, error), root string) {
+			call.info, call.err = read(root)
+			close(call.done)
+			p.mu.Lock()
+			if p.call == call {
+				p.call = nil
+			}
+			p.mu.Unlock()
+		}(call, read, root)
+	}
+	p.mu.Unlock()
+	timer := time.NewTimer(deadline)
+	defer timer.Stop()
+	select {
+	case <-call.done:
+		return call.info, call.err
+	case <-timer.C:
+		return nil, errInputRootStatDeadline
+	}
+}
+
 // InputRootBinding is what Runner reports of the store's input root binding:
 // whether it holds U+FFFD, which may be a literal character or may have
 // replaced a byte lost before the path reached Runner (Runner cannot tell
 // which and does not try), and whether the bound root exists as a directory.
 // Unreadable is a bound root whose status could not be read for any reason
-// but its absence, such as a permission refused on a directory above it:
-// Exists is then false and says nothing, since Runner cannot tell.
+// but its absence, such as a permission refused on a directory above it, or a
+// read that did not return within the deadline (a mount that does not
+// answer): Exists is then false and says nothing, since Runner cannot tell. A
+// regular file where a parent directory should be (ENOTDIR) is an absence.
 type InputRootBinding struct {
 	Root                 string
 	ReplacementCharacter bool
@@ -143,9 +225,9 @@ func (s *Service) InputRootBinding() InputRootBinding {
 		return b
 	}
 	b.ReplacementCharacter = strings.ContainsRune(b.Root, utf8.RuneError)
-	info, err := os.Stat(b.Root)
+	info, err := s.rootStat.stat(b.Root)
 	b.Exists = err == nil && info.IsDir()
-	b.Unreadable = err != nil && !errors.Is(err, fs.ErrNotExist)
+	b.Unreadable = err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 	return b
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -208,7 +209,13 @@ func adapterHTTPQuery(source MappingSource, m InputMapping) error {
 	// A member's name is the request's own and quoted: a newline in it
 	// stays escaped. The source's name is held to the dialect's name form
 	// before this check.
-	for name, value := range query {
+	names := make([]string, 0, len(query))
+	for name := range query {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		value := query[name]
 		if !stringTemplate(value, scope) {
 			return fmt.Errorf("source %s: adapter-http query member %q must be a string template", source.Name, name)
 		}

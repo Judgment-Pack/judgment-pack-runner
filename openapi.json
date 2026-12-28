@@ -3827,7 +3827,7 @@
             "enum": [
               true
             ],
-            "description": "Present, and true, when an input root is bound and its status could not be read for a reason other than its absence, such as a permission refused on a directory above it: whether it exists is not known, and inputRootExists is absent."
+            "description": "Present, and true, when an input root is bound and its status could not be read for a reason other than its absence, such as a permission refused on a directory above it, or because the read did not return within two seconds: whether it exists is not known, and inputRootExists is absent. A regular file where a parent directory should be is an absence, not this."
           },
           "schedules": {
             "type": "object",

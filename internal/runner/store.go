@@ -70,7 +70,10 @@ type Config struct {
 	disableDispatcher bool
 }
 type Service struct {
-	profilesMu         sync.RWMutex
+	profilesMu sync.RWMutex
+	// rootStat is the one status read of the bound input root that may be in
+	// flight (InputRootBinding).
+	rootStat           rootStatProbe
 	registeredProfiles atomic.Pointer[[]InputProfile]
 	unhealthy          atomic.Bool
 	background         sync.WaitGroup

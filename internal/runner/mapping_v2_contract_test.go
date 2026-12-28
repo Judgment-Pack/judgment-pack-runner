@@ -318,3 +318,15 @@ func TestAdapterHTTPQueryRefusalBytes(t *testing.T) {
 		})
 	}
 }
+
+// When several query members fail, the one named does not change between runs:
+// the first by name is (#209).
+func TestAdapterHTTPQueryNamesTheSameFailingMemberEveryTime(t *testing.T) {
+	source := MappingSource{Name: "vendor", Kind: "operation", Arguments: json.RawMessage(`{"query":{"d":1,"b":2,"c":3,"a":4,"e":5}}`)}
+	want := `source vendor: adapter-http query member "a" must be a string template`
+	for i := 0; i < 200; i++ {
+		if err := adapterHTTPQuery(source, InputMapping{}); err == nil || err.Error() != want {
+			t.Fatalf("named %v, not %q", err, want)
+		}
+	}
+}
