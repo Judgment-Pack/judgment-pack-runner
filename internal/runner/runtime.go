@@ -504,9 +504,17 @@ var laterCoreUnsupported = map[string]error{core050: errCore050Unsupported, core
 // adds beside these are not read. It is asked before the Runtime is given the
 // pack, so a Runtime that does not read the version never reports the pack
 // as invalid. A pack that declares 0.2.0-draft or 0.3.0 is not asked about:
-// its release check is the one it had.
+// its release check is the one it had. An invocation that did not exit,
+// because the Runtime could not start, was stopped or was still running at
+// the deadline, gave no answer, which says nothing of what the Runtime
+// evaluates: it is Runner's own fault (500 store_error), as a packs schema
+// invocation that did not exit is (runtimeReadsComparableFacts). One that
+// exited, with any status, is read as above.
 func (s *Service) runtimeEvaluatesCore(ctx context.Context, dir, version string, refusal error) error {
 	out, err := s.invoke(ctx, s.runtime, dir, "evaluator-capabilities", "version", "--format", "json")
+	if err != nil && exitStatus(err) == -1 {
+		return err
+	}
 	if err != nil {
 		return refusal
 	}
