@@ -150,17 +150,19 @@ func TestWorkflowFinishedAttemptReplaysRealRuntimeInputs(t *testing.T) {
 }
 
 // The envelope names the Core version the stage's pack declares, whichever
-// admitted version that is; it is never held to the draft alone (#234).
+// admitted version that is; it is never held to the draft alone (#234). A
+// 0.6.0 envelope is not read for a 0.5.0 pack, nor a 0.5.0 one for a 0.6.0
+// pack, though the two Cores' rules are the same.
 func TestWorkflowEvaluationErrorIsHeldToTheDeclaredCoreVersion(t *testing.T) {
 	envelope := func(spec string) []byte {
 		return []byte(`{"outputVersion":"2","tool":{"name":"jpack","version":"0.54.0"},"command":"experimental evaluate","status":"error","evaluationError":{"class":"malformed-input","phase":"preflight","evaluatorSpecVersion":"` + spec + `"},"diagnostics":[]}` + "\n")
 	}
 	pack := func(spec string) []byte { return []byte(`{"specVersion":"` + spec + `"}`) }
-	for _, spec := range []string{"0.2.0-draft", "0.3.0", "0.5.0"} {
+	for _, spec := range []string{"0.2.0-draft", "0.3.0", "0.5.0", "0.6.0"} {
 		if !workflowEvaluationError(envelope(spec), pack(spec)) {
 			t.Fatal("evaluation error under its own declared version refused", spec)
 		}
-		for _, other := range []string{"0.2.0-draft", "0.3.0", "0.5.0"} {
+		for _, other := range []string{"0.2.0-draft", "0.3.0", "0.5.0", "0.6.0"} {
 			if other != spec && workflowEvaluationError(envelope(other), pack(spec)) {
 				t.Fatal("envelope naming another version admitted", spec, other)
 			}
