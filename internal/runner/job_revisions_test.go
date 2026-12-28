@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -321,5 +322,62 @@ func TestAReceiptWhoseReadFailsAnswersTheStoresFailure(t *testing.T) {
 	defer func() { st.sqliteReads = held }()
 	if r := serve(t, s, "GET", path, "", nil); r.Code != 500 || !strings.Contains(r.Body.String(), `"store_error"`) {
 		t.Fatal("a receipt whose read failed:", r.Code, r.Body.String())
+	}
+}
+
+// A saved release whose adapter-http query this Runner refuses does not become
+// a job, and a job is not upgraded to it: every run of it would fail
+// profile-mismatch. The refusal is the one the input endpoints give, with the
+// request's own message (#208). A release whose query is held still makes a
+// job, and the job is upgraded to a release whose query is held.
+func TestJobFromAReleaseWhoseQueryIsRefusedIsNotMade(t *testing.T) {
+	input, profile, _, _ := v2Fixture(t)
+	profile.Shape, profile.Tools = "http", nil
+	profile.Adapter.Name = "adapter-http"
+	input.Source.Mapping.Sources[0].ProfileDigest = profileHash(profile)
+	saved := func(s *Service, arguments string) Release {
+		mapping := input.Source.Mapping
+		mapping.Sources = append([]MappingSource{}, mapping.Sources...)
+		mapping.Sources[0].Arguments = json.RawMessage(arguments)
+		r := heldRelease(t, s, releaseConfigDefault, s.runtimeDigest)
+		r.ID = id("release_")
+		r.InputMapping, r.InputProfiles = &mapping, []InputProfile{profile}
+		must(t, s.saveRelease(r))
+		return r
+	}
+	refusal := `{"error":{"code":"invalid_source_input","message":"source vendor: adapter-http query member \"id\" must be a string template","retryable":false}}` + "\n"
+	s := openJournal(t, journalConfig(t))
+	defer s.Close()
+	good := saved(s, `{"query":{"id":"seven"}}`)
+	bad := saved(s, `{"query":{"id":7}}`)
+	// The refusal bytes, on the endpoint a job is made through.
+	res := serve(t, s, "POST", "/v1/jobs", `{"name":"Refused","releaseId":"`+bad.ID+`","reviewed":true}`, nil)
+	if res.Code != 422 || res.Body.String() != refusal {
+		t.Fatalf("job creation answered %d %s", res.Code, res.Body.String())
+	}
+	_, err := s.createJob("Refused", bad.ID)
+	var c verificationCoded
+	if err == nil || !errors.As(err, &c) || c.verificationCode() != codeMismatch {
+		t.Fatal("not refused as profile-mismatch:", err)
+	}
+	var jobs int
+	must(t, sqliteDB(s).QueryRow("SELECT count(*) FROM jobs").Scan(&jobs))
+	if jobs != 0 {
+		t.Fatal("a refused creation made a job:", jobs)
+	}
+	j, err := s.createJob("Held", good.ID)
+	must(t, err)
+	// An upgrade to the refused release leaves the job as it was.
+	held2 := saved(s, `{"query":{"id":"eight"}}`)
+	if _, err = s.upgradeJob(context.Background(), j.ID, UpgradeJobRequest{ReleaseID: held2.ID, BaseReleaseID: good.ID, BaseRevision: 1, Reviewed: true}); err != nil {
+		t.Fatal("upgrade to a release whose query is held refused:", err)
+	}
+	j, _ = s.job(j.ID)
+	req0 := UpgradeJobRequest{ReleaseID: bad.ID, BaseReleaseID: held2.ID, BaseRevision: j.Revision, Reviewed: true}
+	if _, err = s.upgradeJob(context.Background(), j.ID, req0); err == nil || err.Error() != "source vendor: adapter-http query member \"id\" must be a string template" || !errors.As(err, &c) || c.verificationCode() != codeMismatch {
+		t.Fatal("upgrade not refused as profile-mismatch:", err)
+	}
+	if held, e := s.job(j.ID); e != nil || held != j {
+		t.Fatal("a refused upgrade changed the job", held, e)
 	}
 }

@@ -262,7 +262,7 @@ func verifyInputs(raw []byte, profiles []InputProfile, trustedReleaseDigest stri
 	// The release digest covers a supplied reviewed set's lock and its
 	// digest, not that one is the other's: each attempt and the export route
 	// check that, and so does the verifier (reviewed_set.go).
-	if b.Release.SuppliedReviewedSet != nil && !heldToSuppliedReviewedSet(b.Release) {
+	if keepsUnheldReviewedSet(b.Release) {
 		return b, prepared, errors.New("release reviewed-set lock digest mismatch")
 	}
 	resultDisposition, e := exactDisposition(b.Run.Result)

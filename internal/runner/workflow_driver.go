@@ -147,7 +147,7 @@ func (d workflowDriver) run(ctx context.Context, execution, instanceID string, r
 				if ctx.Err() != nil {
 					return finish("cancelled", "", nil)
 				}
-				if workflowEvaluationError(evaluated.ErrorEnvelope) {
+				if workflowEvaluationError(evaluated.ErrorEnvelope, []byte(release.Pack)) {
 					return finish("failed", "evaluation-error", evaluated.ErrorEnvelope)
 				}
 				return finish("interrupted", "", nil)

@@ -1,10 +1,16 @@
 package runner
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"log"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Runner #210: the configuration a release is given, the Runtime it asks
@@ -288,4 +294,154 @@ func TestBootRequirementHoldsJobsToReleasesCheckedWithComparableFacts(t *testing
 	if res.Code != 200 {
 		t.Fatalf("upgrading to a release checked with it: %d %s", res.Code, res.Body.String())
 	}
+}
+
+// A packs schema invocation that did not exit gave no answer to read: the
+// Runtime could not start, was killed, or was still running at the deadline,
+// whatever it wrote before. That says nothing about what the Runtime supports,
+// so it is Runner's own fault (500 store_error), as a packs covers invocation
+// that did not exit is, and never the refusal that the Runtime is too old. No
+// release is saved, and nothing else is asked of the Runtime (#229).
+func TestComparableFactsSchemaThatDidNotExitIsRunnersFault(t *testing.T) {
+	want := `{"error":{"code":"store_error","message":"The local runner could not complete this request.","retryable":false}}` + "\n"
+	for _, c := range []struct {
+		name, schema string
+		deadline     time.Duration
+	}{
+		{"a Runtime that could not start", "", 0},
+		{"a Runtime killed after it wrote that it reads version five", "printf '%s' '" + schemaReadsFive + "'; kill -9 $$", 0},
+		{"a Runtime still running at the deadline", "exec sleep 60", 2 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := journalConfig(t)
+			log := filepath.Join(t.TempDir(), "invocations.log")
+			// journalConfig's Runtime is a text file, which cannot start.
+			if c.schema != "" {
+				cfg.Runtime = filepath.Join(t.TempDir(), "schema-runtime")
+				script := "#!/bin/sh\nPATH=/usr/bin:/bin\nexport PATH\nprintf '%s\\n' \"$*\" >> '" + log + "'\ncase \"$1 $2\" in\n'packs schema') " + c.schema + " ;;\nesac\nexit 9\n"
+				must(t, os.WriteFile(cfg.Runtime, []byte(script), 0700))
+			}
+			s := openJournal(t, cfg)
+			t.Cleanup(s.Close)
+			req := httptest.NewRequest("POST", "/v1/previews", strings.NewReader(checkRequest(true)))
+			req.Header.Set("Authorization", "Bearer "+journalBearer)
+			if c.deadline > 0 {
+				ctx, cancel := context.WithTimeout(context.Background(), c.deadline)
+				defer cancel()
+				req = req.WithContext(ctx)
+			}
+			res := httptest.NewRecorder()
+			s.Handler(journalBearer).ServeHTTP(res, req)
+			if res.Code != 500 || res.Body.String() != want {
+				t.Fatalf("answered %d %s", res.Code, res.Body.String())
+			}
+			if n := releasesHeld(t, s); n != 0 {
+				t.Fatal("a failed check saved a release:", n)
+			}
+			if got := takeLog(t, log); c.schema != "" && got != "packs schema --format json\n" {
+				t.Fatalf("the Runtime was invoked\n%s", got)
+			}
+		})
+	}
+}
+
+// checkDirectories is the private directories of the release checks a Service
+// holds, by name.
+func checkDirectories(t *testing.T, s *Service) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(s.cfg.Dir, "releases"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	must(t, err)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// A release check that ends in a refusal or an error leaves no private
+// directory behind, whichever stage ended it after the directory was made: no
+// release record names the directory, so nothing else would ever remove it.
+// The answer is the one it was, and a release that is saved keeps its
+// directory (#226).
+func TestRefusedReleaseCheckLeavesNoPrivateDirectory(t *testing.T) {
+	validationFailed := `{"error":{"code":"validation_failed","message":"The pack did not pass Runtime validation. Correct it in Packs before creating a job.","retryable":false}}` + "\n"
+	previewFailed := `{"error":{"code":"preview_failed","message":"The sample input could not be evaluated. Check its facts and evidence values.","retryable":false}}` + "\n"
+	comparable := `{"error":{"code":"comparable_facts_unsupported","message":"The pinned Runtime does not say that it reads configVersion \"5\", which requireComparableFacts needs; Runtime 0.25.0 and later read it. Pin such a Runtime, or check the release without requireComparableFacts.","retryable":false}}` + "\n"
+	reviewedSet := `{"error":{"code":"reviewed_set_unsupported","message":"The pinned Runtime did not answer as packs covers answers, which a reviewedSet needs; Runtime 0.41.0 and later have it. Pin such a Runtime, or check the release without reviewedSet.","retryable":false}}` + "\n"
+	for _, c := range []struct {
+		name   string
+		open   func(t *testing.T) *Service
+		body   string
+		status int
+		want   string
+	}{
+		{"the Runtime does not read the configuration version", func(t *testing.T) *Service {
+			s, _ := checkServiceAnswering(t, schemaReadsFour, 0)
+			return s
+		}, checkRequest(true), 422, comparable},
+		{"the Runtime does not answer packs covers", func(t *testing.T) *Service {
+			s, _ := checkService(t)
+			return s
+		}, reviewedRequest(&ReviewedSetRequest{Lock: suppliedLock, ID: "journal"}), 422, reviewedSet},
+		{"the pack does not validate", func(t *testing.T) *Service {
+			// journalConfig's Runtime is a text file, which cannot start.
+			return openJournal(t, journalConfig(t))
+		}, checkRequest(false), 422, validationFailed},
+		{"the sample cannot be evaluated", func(t *testing.T) *Service {
+			cfg := journalConfig(t)
+			log := filepath.Join(t.TempDir(), "invocations.log")
+			path := checkRuntime(t, schemaReadsFive, 0, log)
+			script, err := os.ReadFile(path)
+			must(t, err)
+			script = []byte(strings.Replace(string(script), "'experimental evaluate')", "'experimental evaluate') exit 9 ;;\n'never')", 1))
+			must(t, os.WriteFile(path, script, 0700))
+			cfg.Runtime = path
+			s := openJournal(t, cfg)
+			t.Cleanup(s.Close)
+			return s
+		}, checkRequest(false), 422, previewFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := c.open(t)
+			if names := checkDirectories(t, s); len(names) != 0 {
+				t.Fatal("directories before any check:", names)
+			}
+			res := serve(t, s, "POST", "/v1/previews", c.body, nil)
+			if res.Code != c.status || res.Body.String() != c.want {
+				t.Fatalf("answered %d %s", res.Code, res.Body.String())
+			}
+			if names := checkDirectories(t, s); len(names) != 0 {
+				t.Fatal("a refused check left its private directory:", names)
+			}
+			// A removal that fails does not change the answer, and is logged.
+			var logged strings.Builder
+			log.SetOutput(&logged)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+			s.removeAll = func(string) error { return errors.New("removal refused") }
+			res = serve(t, s, "POST", "/v1/previews", c.body, nil)
+			if res.Code != c.status || res.Body.String() != c.want {
+				t.Fatalf("with a removal that fails, answered %d %s", res.Code, res.Body.String())
+			}
+			names := checkDirectories(t, s)
+			if len(names) != 1 || !strings.Contains(logged.String(), "the private directory of the refused release check "+names[0]+" was not removed: removal refused") {
+				t.Fatalf("the failed removal was not logged for %v: %q", names, logged.String())
+			}
+		})
+	}
+	t.Run("a release that is saved keeps its directory", func(t *testing.T) {
+		s, _ := checkService(t)
+		r := checkRelease(t, s, false)
+		names := checkDirectories(t, s)
+		if len(names) != 1 || names[0] != r.ID {
+			t.Fatalf("the saved release %s has directories %v", r.ID, names)
+		}
+		for _, file := range []string{"pack.json", "jpack.json", "jpack.lock.json"} {
+			if _, err := os.Stat(filepath.Join(s.cfg.Dir, "releases", r.ID, file)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }

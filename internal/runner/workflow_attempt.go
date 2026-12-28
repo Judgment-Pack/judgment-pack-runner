@@ -290,7 +290,7 @@ func finishWorkflowAttempt(w workflowInventory, id string, result workflowAttemp
 	case "failed":
 		switch result.Failure {
 		case "evaluation-error":
-			if !workflowEvaluationError(result.EvaluationError) || len(bundle.Run.Audit) > 0 || len(bundle.Run.Result) > 0 || attempt.PreparationDigest == nil {
+			if !workflowEvaluationError(result.EvaluationError, []byte(bundle.Release.Pack)) || len(bundle.Run.Audit) > 0 || len(bundle.Run.Result) > 0 || attempt.PreparationDigest == nil {
 				return w, errWorkflowTransition
 			}
 			attempt.EvaluationErrorDigest = workflowPin(next.keep("evaluation-error", result.EvaluationError))
