@@ -49,7 +49,7 @@
   "profiles": {
     "linux": {
       "$comment": [
-        "Both Linux legs, compared with the release job's own runner: the same hosted image and tools, and the",
+        "Every leg, compared with the release job's own runner: the same hosted image and tools, and the",
         "Go toolchain release.yml links the archives with, set up there the same way."
       ],
       "platform": {
@@ -78,38 +78,16 @@
       "pins": {
         "go": "go version go1.26.5 linux/amd64"
       }
-    },
-    "macos": {
-      "$comment": [
-        "The macOS leg, which the release job cannot resolve on its own runner: the platform, the image family",
-        "(ImageOS) and the exact Go toolchain are pinned; the image version within the family is recorded and not",
-        "compared. When macos-latest moves to another family, capture on main refuses (runner-platform) until",
-        "ImageOS moves here (docs/releasing.md, 'Moving a pin')."
-      ],
-      "platform": {
-        "RUNNER_OS": "macOS",
-        "RUNNER_ARCH": "ARM64",
-        "ImageOS": "macos26"
-      },
-      "compare": "pins",
-      "tools": {
-        "go": [
-          "go",
-          "version"
-        ]
-      },
-      "pins": {
-        "go": "go version go1.26.5 darwin/arm64"
-      }
     }
   },
   "workflows": {
     "ci": {
       "$comment": [
         "Every job of ci.yml is required on a push to main; none is skipped there. The four release steps are",
-        "left out of the Runner legs by ci.yml and run in Release contents, and unit-tests is left out of them and",
-        "runs in the Unit tests shards of each system, four on Linux and three on macOS (scripts/checks/unit-tests.sh",
-        "holds every group to exactly one shard of each table), so each leg lists what it runs."
+        "left out of the Runner leg by ci.yml and run in Release contents, and unit-tests is left out of it and",
+        "runs in the four Unit tests shards (scripts/checks/unit-tests.sh holds every group to exactly one shard",
+        "of each table), so each leg lists what it runs. Every job is Linux: the macOS legs are ci-macos.yml, a",
+        "workflow of their own that the release does not read (docs/releasing.md, 'CI at the tag')."
       ],
       "path": ".github/workflows/ci.yml",
       "name": "CI",
@@ -165,42 +143,6 @@
             "unit-tests"
           ]
         },
-        "unit-macos-latest-1": {
-          "name": "Unit tests (macos-latest, 1/3)",
-          "job_id": "unit",
-          "labels": [
-            "macos-latest"
-          ],
-          "profile": "macos",
-          "checks": [
-            "build-pinned",
-            "unit-tests"
-          ]
-        },
-        "unit-macos-latest-2": {
-          "name": "Unit tests (macos-latest, 2/3)",
-          "job_id": "unit",
-          "labels": [
-            "macos-latest"
-          ],
-          "profile": "macos",
-          "checks": [
-            "build-pinned",
-            "unit-tests"
-          ]
-        },
-        "unit-macos-latest-3": {
-          "name": "Unit tests (macos-latest, 3/3)",
-          "job_id": "unit",
-          "labels": [
-            "macos-latest"
-          ],
-          "profile": "macos",
-          "checks": [
-            "build-pinned",
-            "unit-tests"
-          ]
-        },
         "runner-ubuntu-latest": {
           "name": "Runner (ubuntu-latest)",
           "job_id": "check",
@@ -208,27 +150,6 @@
             "ubuntu-latest"
           ],
           "profile": "linux",
-          "checks": [
-            "local-paths",
-            "agent-docs",
-            "diff-check",
-            "go-fmt",
-            "go-vet",
-            "build-pinned",
-            "manual-gate",
-            "chain-tests",
-            "openapi",
-            "build",
-            "ci-evidence"
-          ]
-        },
-        "runner-macos-latest": {
-          "name": "Runner (macos-latest)",
-          "job_id": "check",
-          "labels": [
-            "macos-latest"
-          ],
-          "profile": "macos",
           "checks": [
             "local-paths",
             "agent-docs",

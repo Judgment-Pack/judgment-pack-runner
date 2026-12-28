@@ -25,7 +25,7 @@ under `deploy/google-cloud/`.
 
 | | Linux | macOS |
 | --- | --- | --- |
-| Formatting, vet, race tests and real-Runtime integration (main CI at the tagged commit, its evidence taken at the tag: [CI at the tag](#ci-at-the-tag)) | `amd64` | `arm64` |
+| Formatting, vet, race tests and real-Runtime integration (main CI at the tagged commit; the Linux jobs' evidence is taken at the tag, [CI at the tag](#ci-at-the-tag), and the macOS jobs are not: [What the release does not take](#what-the-release-does-not-take)) | `amd64` | `arm64`, on main only |
 | The released archive, run: all three programs present; `jpack-runner` and `jpack-source-worker` name the release; `jpack-runner` refuses to start without a boot line | `amd64` and `arm64` | `arm64` |
 | The released archive, read and not run: it holds files and nothing else, each under its plain name and once; its documents are the commit's, byte for byte; each program is one program, built from the package of its name, for the archive's platform, at the lowest level of its architecture, the bytes the packer built, readable and executable by everyone; no file is there that a release does not hold; the archive reads to its end | `amd64` and `arm64` | `amd64` and `arm64` |
 
@@ -66,11 +66,14 @@ waiting for another: `Runner (ubuntu-latest)`, `Release contents`, `PostgreSQL s
 unit-test shards `Unit tests (ubuntu-latest, 1/4)` to `Unit tests (ubuntu-latest, 4/4)`, and
 `DCO`. A failed or cancelled shard blocks the merge under its own name; the `Runner` jobs do not
 wait for the shards. The macOS jobs, `Runner (macos-latest)` and `Unit tests (macos-latest, 1/3)`
-to `Unit tests (macos-latest, 3/3)`, are not required checks and do not start on a pull request
-or a merge group: the shared macOS runners often took no job within 15 minutes, and a job
-cancelled so dropped pull requests from the queue (#320). They run on every push to main, under
-the same names, and are release evidence (below, "CI at the tag"), so a macOS-only defect is
-found on main after the merge, and before a release.
+to `Unit tests (macos-latest, 3/3)`, are a workflow of their own,
+[`ci-macos.yml`](../.github/workflows/ci-macos.yml) (`CI (macOS)`), with the same steps as their
+`ci.yml` jobs. They are not required checks and do not start on a pull request or a merge group:
+the shared macOS runners often took no job within 15 minutes, and a job cancelled so dropped pull
+requests from the queue (#320). They run on every push to main, under the same names, and are not
+release evidence (below, [What the release does not take](#what-the-release-does-not-take)): a
+macOS-only defect is found on main after the merge, filed as an issue, and fixed on main; it does
+not hold a release.
 
 `DCO` is a workflow of this repository (`.github/workflows/dco.yml`): every commit of the pull
 request carries `Signed-off-by:` naming its own author; a commit an app made is exempt.
@@ -117,8 +120,9 @@ request carries `Signed-off-by:` naming its own author; a commit an app made is 
    `THIRD_PARTY_NOTICES` includes the toolchain's own licence, so it is written and
    checked with the toolchain that links the release. A snapshot build names itself a
    snapshot: `jpack-runner version` prints `jpack-runner v<last tag>-SNAPSHOT-<commit>`.
-3. Merge the pull request, and let main CI at the merge commit complete: its run is the
-   evidence the release takes, for 48 hours from its start ([CI at the tag](#ci-at-the-tag)).
+3. Merge the pull request, and let main CI (`ci.yml`) at the merge commit complete: its run is
+   the evidence the release takes, for 48 hours from its start ([CI at the tag](#ci-at-the-tag)).
+   The tag need not wait for `CI (macOS)`.
 
 ## Tag
 
@@ -150,10 +154,10 @@ name.
 1. **Admits the tag.** It is a version as above, it names the commit the run was started
    for, that commit is on `main`, its notes exist, and the `production` environment has a
    reviewer rule.
-2. **Takes main's CI evidence at that commit, or refuses** (`CI at the tag`). Both `Runner`
-   jobs and `Release contents` of the push-to-main run of
-   [`ci.yml`](../.github/workflows/ci.yml) at the exact commit, every check passed, against
-   the Runtime, Gateway and old-Runner commits the commit pins, with the release toolchain.
+2. **Takes main's CI evidence at that commit, or refuses** (`CI at the tag`). Every job of the
+   push-to-main run of [`ci.yml`](../.github/workflows/ci.yml) at the exact commit, all of them
+   Linux, every check passed, against the Runtime, Gateway and old-Runner commits the commit
+   pins, with the release toolchain. The macOS jobs (`ci-macos.yml`) are not read.
    `ci.yml` is not run again; a refusal stops the release
    ([CI at the tag](#ci-at-the-tag)).
 3. **Packages without publishing.** One toolchain, named exactly in the workflow; no
@@ -244,28 +248,29 @@ The release reuses that evidence only when all of this holds, and refuses otherw
   attempt; no newer failed, cancelled or running attempt of a `main` run at that commit, and
   none unfinished. Pull request runs, other branches' runs and runs from forks neither count
   nor block. The attempt started at most 48 hours before the release reads it.
-- **Every job.** `Runner (ubuntu-latest)`, `Runner (macos-latest)`, `Release contents`,
-  `PostgreSQL store`, and the seven unit-test shards `Unit tests (ubuntu-latest, 1/4)` to
-  `Unit tests (ubuntu-latest, 4/4)` and `Unit tests (macos-latest, 1/3)` to
-  `Unit tests (macos-latest, 3/3)`, each `success` on a GitHub-hosted runner with its one label,
-  from the selected attempt; no job may be skipped and no other job may be there.
+- **Every job.** `Runner (ubuntu-latest)`, `Release contents`, `PostgreSQL store`, and the four
+  unit-test shards `Unit tests (ubuntu-latest, 1/4)` to `Unit tests (ubuntu-latest, 4/4)`, each
+  `success` on a GitHub-hosted runner with its one label, from the selected attempt; no job may
+  be skipped and no other job may be there. These are every job of `ci.yml`, all on Linux.
 - **Every check, passed.** The Runner legs: `local-paths`, `agent-docs`, `diff-check`,
   `go-fmt`, `go-vet`, `build-pinned`, `manual-gate`, `chain-tests`, `openapi`, `build`,
   `ci-evidence`. The Unit tests legs: `build-pinned`, `unit-tests`, each with
   `JPACK_UNIT_SHARD=<i>/<n>`, which runs the test groups of row `i` of the shard table of `n`
-  rows in `scripts/checks/unit-tests.sh` (four on Linux, three on macOS); the script refuses
-  tables that do not name every group and the store conformance run exactly once, in the rows
-  their names say, and `tools/test_ci_evidence.py` holds the shards `ci.yml` names to running
-  every group once between them, so the shards' `PASS` on a system is the whole step's.
+  rows in `scripts/checks/unit-tests.sh` (the table of four; `ci-macos.yml` runs the table of
+  three on macOS); the script refuses tables that do not name every group and the store
+  conformance run exactly once, in the rows their names say, and `tools/test_ci_evidence.py`
+  holds the shards `ci.yml` names to running every group once between them, so the shards'
+  `PASS` is the whole step's.
   `Release contents`: `release-toolchain`, `third-party-notices`, `release-archives`,
   `release-programs`. `PostgreSQL store`: `postgresql-store`. Each `PASS`;
   no skip is permitted.
 - **The real companions ran.** `build-pinned` builds the Runtime, earlier Runtime, old Runner
   and Gateway at the commits `scripts/checks/build-pinned.sh` pins. `manual-gate`,
   `chain-tests` and `unit-tests` fail when one of the tests they name did not run and pass, so a
-  `PASS` of each, on both Runner legs (of `unit-tests`, in every shard on both systems), is the proof that those tests ran against the pinned
-  builds and did not skip. Two of them, with two subtests, are required on Linux only, because
-  they observe the Runtime through Linux `/proc`, and may skip on macOS by design:
+  `PASS` of each, on the Runner leg (of `unit-tests`, in every shard), is the proof that those
+  tests ran against the pinned builds on Linux and did not skip. Two of them, with two subtests,
+  are required on Linux only, because they observe the Runtime through Linux `/proc`, and may
+  skip in the macOS jobs by design:
   `TestManualGovernedActualRuntimeHasNoAuthorityFD` (`manual-gate`) and
   `TestExecutorOwnedRealRuntimeSurvivesOwnerDeath` with `/close` and `/kill` (`chain-tests`).
   The evidence carries the object ids of those four scripts, of `go.mod` and `go.sum`, of
@@ -275,11 +280,8 @@ The release reuses that evidence only when all of this holds, and refuses otherw
   workflows, `dev.json`, the configuration and the gate, and the release derives the same ids
   from its own checkout.
 - **The release toolchain.** Every job sets up Go 1.26.5, the toolchain `package` links the
-  archives with. The Linux jobs' image, OS release, Go, Python, git and bash must equal what
-  this job's runner resolves with the same Go set up; the macOS jobs must have run Go 1.26.5 on
-  macOS ARM64 with the image family `macos26` (`ImageOS`). A newer image of that family is
-  accepted for the 48 hours the evidence lasts: its version is recorded in the decision record
-  and not compared.
+  archives with. Each job's image, OS release, Go, Python, git and bash must equal what this
+  job's runner resolves with the same Go set up.
 - **The tag.** The tag is annotated, names the commit, and is the same tag object when the
   gate starts and after it has read everything.
 
@@ -291,9 +293,23 @@ log and kept as the run's `release-evidence-<attempt>` artifact. Everything afte
 packaging, checksums, the contents of every archive, the native archive runs, the attestation,
 the draft and the published assets.
 
+### What the release does not take
+
+The macOS jobs are not evidence. `CI (macOS)` ([`ci-macos.yml`](../.github/workflows/ci-macos.yml))
+runs `Runner (macos-latest)` and `Unit tests (macos-latest, 1/3)` to `3/3` on every push to `main`,
+with the same steps and toolchain as their `ci.yml` jobs (`tools/test_ci_evidence.py` holds them
+to those), and records no evidence; the release does not read its runs, and `ci.yml`'s run, which
+the release must find successful, holds no macOS job, so a macOS job that gets no runner, is
+cancelled or fails does not hold a release. What a release therefore no longer establishes: that
+the macOS tests passed at the tagged commit. The `darwin/amd64` and `darwin/arm64` archives are
+built, read, checksummed and attested, and the `darwin/arm64` one is run natively (the `macos-latest
+release archive` job), without the macOS test jobs having passed on that commit. A failure of
+`CI (macOS)` on `main` is filed as an issue and fixed on `main`, not a release blocker; a job of it
+that got no runner is re-run when one is free (`gh run rerun <run id> --failed`).
+
 | | Main CI (push to `main`) | Release before (v0.24.0, v0.25.0) | Release now |
 | --- | --- | --- | --- |
-| The `Runner` checks, Linux and macOS, with the pinned companions | run | run again (`ci.yml` called), with Go 1.26.x | taken from main's evidence |
+| The `Runner` checks, Linux and macOS, with the pinned companions | run (macOS in `ci-macos.yml`) | run again (`ci.yml` called), with Go 1.26.x | Linux taken from main's evidence; macOS not taken |
 | `Release contents` | run | run again | taken from main's evidence |
 | Go in the `Runner` jobs | 1.26.5 (it was 1.26.x, which resolved to 1.26.9 in run 40395171085) | 1.26.x | 1.26.5, compared |
 | Tag, notes, reviewer rule, packaging, notices, archives, native runs, attestation, draft, publication | not run | run | run, unchanged |
@@ -344,17 +360,14 @@ over handwritten API answers; `tools/test_ci_evidence.py` holds the configuratio
   earlier. The durable Gateway contract is Gateway v0.23.0 (`82d4f8a`), moved from v0.9.1
   (#192); `TestDurablePreparationRealGatewayMCPAndRunnerRestart` runs against its `gateway`
   and `adapter-mcp`. The next release's notes name the pins it was tested with.
-- **The Go toolchain.** Every `go-version` in `ci.yml` (`Runner` and `Release contents`) and
-  `release.yml` (`Package` and `CI at the tag`), and the two `go` pins in
+- **The Go toolchain.** Every `go-version` in `ci.yml` and `ci-macos.yml` (`Runner`, `Unit tests`
+  and `Release contents`) and `release.yml` (`Package` and `CI at the tag`), and the `go` pin in
   `.github/ci-evidence.json`, move together in one pull request; `tools/test_ci_evidence.py`
   and `release-toolchain` fail until they name one version. CI stays on that exact patch, not
   on the newest patch the hosted runners hold.
-- **The macOS image family.** When GitHub points `macos-latest` at another macOS, the first
-  push to `main` after it fails at `Runner (macos-latest)`'s capture step with
-  `runner-platform` ("ImageOS is <new>, not macos26"), and a release refuses with
-  `runtime-identity`. Pull request CI stays green: it records no evidence. Move
-  `profiles.macos.platform.ImageOS` to the value the refusal names, in one pull request; its
-  run on `main` records the new evidence.
+- **The macOS image.** Nothing pins it: `ci-macos.yml` records no evidence, and the
+  configuration has no macOS profile. When GitHub points `macos-latest` at another macOS, only
+  the results of `CI (macOS)` on `main` show it.
 
 ## Verifying a download
 
