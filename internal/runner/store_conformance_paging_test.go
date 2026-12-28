@@ -126,6 +126,34 @@ var pagingStoreCases = []storeCase{
 		if held, _ := w.st.pagingCursors(w.job.ID); held["feed"].Value != "e1" || held["feed"].Unfinished != nil || held["feed"].RunID != finished.ID {
 			t.Fatalf("the finished window's row: %+v", held["feed"])
 		}
+		// A change read the bound left unfinished names no end, only its
+		// position, and is held the same way: the row keeps its value, a
+		// late run that continued an older position moves nothing, and the
+		// run that reads the last page moves the value and clears it.
+		at = func(position string) *UnfinishedWindow { return &UnfinishedWindow{Position: position} }
+		changed := func(id string, continued, unfinished *UnfinishedWindow, to string) Run {
+			r := claimed(id, "e1", to)
+			r.Trigger.Paging[0].Cursor.Continued, r.Trigger.Paging[0].Cursor.Unfinished = continued, unfinished
+			return r
+		}
+		must(t, finishRunIn(w.st, completed(changed("run_change_opened", nil, at("q1"), ""))))
+		if held, _ := w.st.pagingCursors(w.job.ID); held["feed"].Value != "e1" || held["feed"].Unfinished == nil || *held["feed"].Unfinished != *at("q1") {
+			t.Fatalf("the unfinished change read's row: %+v", held["feed"])
+		}
+		advanced := changed("run_change_continued", at("q1"), at("q2"), "")
+		must(t, finishRunIn(w.st, completed(advanced)))
+		for _, late := range []Run{changed("run_change_late", at("q1"), at("q9"), ""), changed("run_change_none", nil, nil, "e9")} {
+			must(t, finishRunIn(w.st, completed(late)))
+			if held, _ := w.st.pagingCursors(w.job.ID); held["feed"].RunID != advanced.ID || held["feed"].Unfinished == nil || *held["feed"].Unfinished != *at("q2") {
+				t.Fatalf("%s moved the unfinished change read: %+v", late.ID, held["feed"])
+			}
+			notAdvanced(t, w.st, late)
+		}
+		done := changed("run_change_finished", at("q2"), nil, "e2")
+		must(t, finishRunIn(w.st, completed(done)))
+		if held, _ := w.st.pagingCursors(w.job.ID); held["feed"].Value != "e2" || held["feed"].Unfinished != nil || held["feed"].RunID != done.ID {
+			t.Fatalf("the finished change read's row: %+v", held["feed"])
+		}
 	}},
 	{"an occurrence's job activity before it counts the job's open runs and the open occurrences admitted before it", func(t *testing.T, k storeKindUnderTest) {
 		w := newStoreWorld(t, k)

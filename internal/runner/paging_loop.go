@@ -107,12 +107,12 @@ type PagedRead struct {
 // where it was (Held, "bound"). In a run's record, a read whose advance the
 // run that completed did not write, the cursor having moved on from Read,
 // names neither To nor Unfinished, and Held "moved" (advanceCursors). A
-// window cursor's read also names the
-// unfinished window the store held, which it continued (Continued), and the
-// unfinished window it leaves for the next run when the bound ended it with
-// a position kept (Unfinished, docs/design/paging.md, section 7). The run
-// that completes writes To, or Unfinished, while the store still holds Read
-// and Continued.
+// read of a cursor whose rule names a position also names the unfinished
+// read the store held, which it continued (Continued), and the unfinished
+// read it leaves for the next run when the bound ended it with a position
+// kept (Unfinished, docs/design/paging.md, section 7). The run that
+// completes writes To, or Unfinished, while the store still holds Read and
+// Continued.
 type CursorAdvance struct {
 	Read       string            `json:"read,omitempty"`
 	From       string            `json:"from"`
@@ -122,13 +122,15 @@ type CursorAdvance struct {
 	Unfinished *UnfinishedWindow `json:"unfinished,omitempty"`
 }
 
-// UnfinishedWindow is a window a read the bound ended left unfinished: the
-// window's end, which the next run asks again, and the position inside it,
-// the next reference the last page read named, which the next run's first
-// request is formed from (through the case, RFC 0033 section 9). The cursor's
-// value stays the window's start until the window is finished.
+// UnfinishedWindow is a read the bound ended left unfinished: for a window,
+// the window's end, which the next run asks again (a change cursor has
+// none), and the position inside the read, the next reference the last page
+// read named, which the next run's first request is formed from (through the
+// case, RFC 0033 section 9). The cursor's value stays where the read began,
+// a window's start or a change cursor's reference, until the read is
+// finished.
 type UnfinishedWindow struct {
-	End      string `json:"end"`
+	End      string `json:"end,omitempty"`
 	Position string `json:"position"`
 }
 
@@ -146,8 +148,9 @@ type JobPaging struct {
 // next run's reference is read; and the cursor's first value. A window may
 // name a position: the case parameter, of type string, that its source's
 // request carries at the member its next reference fills, and the value it
-// is filled with when a window starts (PositionFirst). A window the bound
-// ends is then left unfinished, at a position the next run continues from.
+// is filled with when a read starts (PositionFirst). A change cursor may name
+// one too. A read the bound ends is then left unfinished, at a position the
+// next run continues from.
 type CursorRule struct {
 	Source        string  `json:"source"`
 	Kind          string  `json:"kind"`
@@ -161,8 +164,8 @@ type CursorRule struct {
 
 // PagingCursor is a job's cursor row for one paged source: its value, the
 // run that advanced it and when, the job's scope identifier, to which the
-// row is held as the job is, and, for a window the bound left unfinished,
-// the window's end and the position the next run continues from.
+// row is held as the job is, and, for a read the bound left unfinished, a
+// window's end and the position the next run continues from.
 type PagingCursor struct {
 	JobID      string            `json:"jobId"`
 	Source     string            `json:"source"`
@@ -182,9 +185,10 @@ type JobCursors struct {
 
 // JobCursor is one paged source's cursor: its kind, its value, the run that
 // last moved it and when (none of the three while no run has: the next
-// occurrence fills the rule's first value), and whether a window the bound
-// ended is unfinished, with its end and the position the next run continues
-// from.
+// occurrence fills the rule's first value), and whether a read the bound
+// ended is unfinished (a window, or a change read whose rule names a
+// position), with its end, for a window, and the position the next run
+// continues from.
 type JobCursor struct {
 	Source           string            `json:"source"`
 	Kind             string            `json:"kind"`
@@ -285,21 +289,23 @@ func validateCursorRules(paging *JobPaging, r Release) error {
 			return invalid("the cursor's first value for %s is 1 to %d bytes", rule.Source, maxReferenceBytes)
 		}
 		if (rule.Position == "") != (rule.PositionFirst == nil) {
-			return invalid("a window's position and positionFirst are named together")
+			return invalid("a position and positionFirst are named together")
 		}
 		switch rule.Kind {
 		case "change":
 			if rule.End != "" {
 				return invalid("a change cursor names no end")
 			}
-			if rule.Position != "" {
-				return invalid("a change cursor names no position: a read the bound ends holds it")
-			}
 			if tokens, err := pointerTokens(rule.Reference, false); err != nil || len(tokens) == 0 {
 				return invalid("a change cursor's reference is a pointer into the last page, other than the root")
 			}
 			if err := param(rule.Parameter, "string"); err != nil {
 				return err
+			}
+			if rule.Position != "" {
+				if err := windowPosition(rule, source, param); err != nil {
+					return err
+				}
 			}
 		case "window":
 			if rule.Reference != "" {
@@ -329,18 +335,20 @@ func validateCursorRules(paging *JobPaging, r Release) error {
 	return nil
 }
 
-// windowPosition holds a window's position to its source (docs/design/paging.md,
-// section 7): a case parameter of type string, other than the window's start
-// and end, that the request carries exactly at the member the next reference
-// fills, so that a next run's first request, formed from the case, is the
-// request of the page the bound left unread; and a positionFirst of at most
-// maxReferenceBytes bytes.
+// windowPosition holds a cursor's position to its source (docs/design/paging.md,
+// section 7): a case parameter of type string, other than the cursor's own
+// and a window's end, that the request carries exactly at the member the
+// next reference fills, so that a next run's first request, formed from the
+// case, is the request of the page the bound left unread; and a
+// positionFirst of at most maxReferenceBytes bytes. A change cursor's own
+// parameter may not be that member's: its value is where the read began,
+// which the position's does not replace.
 func windowPosition(rule CursorRule, source *MappingSource, param func(name, typ string) error) error {
-	if rule.Position == rule.Parameter || rule.Position == rule.End {
-		return bad("invalid_paging_rule", "A job's paging: a window's position is a case parameter other than its start and end.")
+	if rule.Position == rule.Parameter || rule.End != "" && rule.Position == rule.End {
+		return bad("invalid_paging_rule", "A job's paging: a position is a case parameter other than the cursor's own and a window's end.")
 	}
 	if len(*rule.PositionFirst) > maxReferenceBytes {
-		return bad("invalid_paging_rule", fmt.Sprintf("A job's paging: a window's positionFirst is at most %d bytes.", maxReferenceBytes))
+		return bad("invalid_paging_rule", fmt.Sprintf("A job's paging: a position's positionFirst is at most %d bytes.", maxReferenceBytes))
 	}
 	if err := param(rule.Position, "string"); err != nil {
 		return err
@@ -397,6 +405,25 @@ func cursorSeed(input *Input, rules []CursorRule, cursors map[string]PagingCurso
 			a.Read, a.From = c.Value, c.Value
 		}
 		writeTarget(object, m.Case.Parameters[rule.Parameter].Pointer, a.From)
+		if rule.Kind == "change" {
+			// A change read the bound left unfinished is continued from
+			// the position kept, which fills the case beside the cursor's
+			// value, the reference the read began from (RFC 0033 section
+			// 9: where the first page began is the case's say). A rule
+			// that names no position, on a row an earlier rule left
+			// unfinished, reads from the cursor's value again.
+			position := ""
+			if rule.PositionFirst != nil {
+				position = *rule.PositionFirst
+			}
+			if ok && c.Unfinished != nil {
+				held := *c.Unfinished
+				a.Continued, position = &held, held.Position
+			}
+			if rule.Position != "" {
+				writeTarget(object, m.Case.Parameters[rule.Position].Pointer, position)
+			}
+		}
 		if rule.Kind == "window" {
 			a.To = at.UTC().Format(windowForm)
 			// A window the bound left unfinished is asked again to its own
@@ -609,6 +636,16 @@ func (s *Service) acquirePages(ctx context.Context, next PlannedSource, p *occur
 		}
 		if i+1 == rule.bound {
 			out.end, out.next = "bound", reference
+			// The bound does not follow its reference (RFC 0033 section
+			// 4, step 6), but a cursor that keeps it as a position makes
+			// the next run follow it. One this read began from, or has
+			// followed, would be read from again, and the cursor would
+			// never move: it fails the occurrence, as a repeated
+			// reference does before the bound.
+			if seen[reference] && keepsPosition(p.rules, next.Name) {
+				seal()
+				return SourceValue{}, sourceFailure(next.Name, withCode(codeReadFailed, fmt.Errorf("page %d names, as the position the next run continues from, a reference this read began from or has followed", i)))
+			}
 			break
 		}
 		if seen[reference] {
@@ -637,6 +674,18 @@ func (s *Service) acquirePages(ctx context.Context, next PlannedSource, p *occur
 	}
 	p.reads[next.Name] = out
 	return SourceValue{Pages: pages[:len(out.cites)]}, nil
+}
+
+// keepsPosition says whether the job's cursor for source names a position,
+// so that a read the bound ends is left unfinished at the next reference
+// its last page named.
+func keepsPosition(rules []CursorRule, source string) bool {
+	for _, rule := range rules {
+		if rule.Source == source && rule.Position != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // changeReference is the next run's reference a change cursor reads in the
@@ -693,8 +742,10 @@ func (s *Service) sealHeld(ctx context.Context, h *HeldPages) {
 // cursor value, which is no full re-read. Page 0's is the cursor's: the
 // case's cursor parameter is filled with the first value, and the source is
 // planned again from it, only for a change cursor's read that did not start
-// from the first value. Any other expired reference fails the occurrence
-// and leaves the cursor.
+// from the first value, or that continued a position kept (its position
+// then starts again at positionFirst); a window continued from a position
+// kept reads the same window again from its first page. Any other expired
+// reference fails the occurrence and leaves the cursor.
 func (p *occurrencePaging) restart(input *Input, source string) bool {
 	if p == nil || input.Source == nil || p.restarts[source] {
 		return false
@@ -726,7 +777,12 @@ func (p *occurrencePaging) restart(input *Input, source string) bool {
 			p.restarted(source)
 			return true
 		}
-		if rule.Source != source || rule.Kind != "change" || advance == nil || advance.From == rule.First {
+		// A change read continued from a position kept is started again
+		// from the cursor's first value too, the position expired or the
+		// value it was kept beside: the read starts over, from the first
+		// page, and the position it leaves is the new read's.
+		continued := rule.Position != "" && advance != nil && advance.Continued != nil
+		if rule.Source != source || rule.Kind != "change" || advance == nil || advance.From == rule.First && !continued {
 			continue
 		}
 		value, err := readInputJSON(input.Source.Case)
@@ -735,6 +791,9 @@ func (p *occurrencePaging) restart(input *Input, source string) bool {
 			return false
 		}
 		writeTarget(object, input.Source.Mapping.Case.Parameters[rule.Parameter].Pointer, rule.First)
+		if rule.Position != "" {
+			writeTarget(object, input.Source.Mapping.Case.Parameters[rule.Position].Pointer, *rule.PositionFirst)
+		}
 		input.Source.Case = encode(object)
 		advance.From = rule.First
 		if p.reread == nil {
@@ -761,8 +820,9 @@ func (p *occurrencePaging) restarted(source string) {
 // and their receipts, the loop's end, a full re-read, and, for a source the
 // job keeps a cursor for, its advance. A change cursor's next value is read
 // from the last page; a window's is its end. A read the bound ended, which
-// left pages unread, advances neither, and the next run reads from the same
-// cursor again.
+// left pages unread, advances neither: a cursor whose rule names a position
+// is left unfinished there, and any other is held where it was, so that the
+// next run reads from the same cursor again.
 func (p *occurrencePaging) result() []PagedRead {
 	if p == nil {
 		return nil
@@ -782,15 +842,19 @@ func (p *occurrencePaging) result() []PagedRead {
 				c.To, _ = changeReference(rule, a.last)
 			}
 			if a.end != "no-next" {
-				// The bound left pages unread. A window whose rule names a
+				// The bound left pages unread. A cursor whose rule names a
 				// position is left unfinished at the next reference the
-				// last page named, its end kept, for the next run to
-				// continue; any other cursor is held where it was, and the
-				// read says so.
-				if rule.Kind == "window" && rule.Position != "" && a.next != "" && windowAfter(c.From, c.To, false) {
+				// last page named, a window's end kept, for the next run
+				// to continue: its value stays where the read began. Any
+				// other cursor is held where it was, and the read says so.
+				switch {
+				case rule.Kind == "window" && rule.Position != "" && a.next != "" && windowAfter(c.From, c.To, false):
 					c.Unfinished = &UnfinishedWindow{End: c.To, Position: a.next}
 					c.To = ""
-				} else {
+				case rule.Kind == "change" && rule.Position != "" && a.next != "":
+					c.Unfinished = &UnfinishedWindow{Position: a.next}
+					c.To = ""
+				default:
 					c.To, c.Held = "", "bound"
 				}
 			}
