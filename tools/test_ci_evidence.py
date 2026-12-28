@@ -6,14 +6,18 @@ Usage: python3 tools/test_ci_evidence.py
 .github/ci-evidence.json names the CI jobs and matrix legs a release takes its evidence from, the
 checks each of them runs, the files whose identity the evidence carries and the toolchain each ran
 with. The gate refuses a release whose evidence disagrees with that (docs/releasing.md, "CI at the
-tag"); these tests fail the pull request that makes the two drift apart instead. They also hold
+tag"); these tests fail the pull request that makes the two drift apart instead. The evidence is
+the Linux jobs of ci.yml; the macOS legs are ci-macos.yml, which the gate does not read, and these
+tests hold its jobs to the checks and toolchain of their ci.yml jobs. They also hold
 scripts/dev/release_evidence.py to the development kit's lib/release_evidence.py of the release its
-line 2 names.
+line 2 names, and run the gate's reading of main's run over handwritten API answers.
 
 The workflows are read as text, in the shapes this repository writes them. This is not a YAML
 reader: a workflow rewritten in another shape fails here until the reading follows it.
 """
+import datetime as dt
 import hashlib
+import importlib.util
 import os
 import platform
 import tempfile
@@ -29,6 +33,15 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG = '.github/ci-evidence.json'
 GATE = 'scripts/dev/release_evidence.py'
 RELEASE = '.github/workflows/release.yml'
+# The macOS legs: a workflow of their own, on a push to main, that a release does not take.
+MACOS = '.github/workflows/ci-macos.yml'
+# The jobs a release takes from main's run of ci.yml, and nothing else: every Linux job. Written
+# out so that a job leaving the rule, or a macOS job joining it, is a change to this line.
+EVIDENCE_JOBS = ['PostgreSQL store', 'Release contents', 'Runner (ubuntu-latest)',
+                 'Unit tests (ubuntu-latest, 1/4)', 'Unit tests (ubuntu-latest, 2/4)',
+                 'Unit tests (ubuntu-latest, 3/4)', 'Unit tests (ubuntu-latest, 4/4)']
+MACOS_JOBS = ['Runner (macos-latest)', 'Unit tests (macos-latest, 1/3)',
+              'Unit tests (macos-latest, 2/3)', 'Unit tests (macos-latest, 3/3)']
 
 # The SHA-256 of the kit's lib/release_evidence.py at each release this repository has vendored it
 # from. A re-vendor row adds the release it moves to.
@@ -82,51 +95,15 @@ def steps(block):
 
 MATRIX_AXES = ('os',)
 MATRIX_LEG = re.compile(r'          - \{([a-z]+: [A-Za-z0-9_.-]+(?:, [a-z]+: [A-Za-z0-9_.-]+)*)\}')
-# A matrix chosen by the event (#320): the first JSON text on a pull request or a merge group, the
-# second on any other event, a push to main among them.
-CHANGE_EVENTS = ('pull_request', 'merge_group')
-EVENT_MATRIX = re.compile(
-    r"^      matrix: \$\{\{ fromJSON\(\(github\.event_name == 'pull_request' \|\| "
-    r"github\.event_name == 'merge_group'\) && '([^']*)' \|\| '([^']*)'\) \}\}$", re.M)
 
 
-def event_matrix(key, text):
-    """The combinations of a matrix written as JSON: one for each entry of its include list, or one
-    for each combination of the values of its axes (os). Values are read as the text a name shows."""
-    matrix = json.loads(text)
-    if not isinstance(matrix, dict):
-        raise AssertionError('%s: the matrix %r is not an object' % (key, text))
-
-    def value(item):
-        if isinstance(item, bool) or not isinstance(item, (str, int)):
-            raise AssertionError('%s: the matrix value %r is not a string or a whole number' % (key, item))
-        return str(item)
-    if set(matrix) == {'include'}:
-        return [{axis: value(item) for axis, item in entry.items()} for entry in matrix['include']]
-    if not matrix or not set(matrix) <= set(MATRIX_AXES):
-        raise AssertionError('%s: the matrix %r is neither an include list nor axes %r' % (key, text, MATRIX_AXES))
-    combinations = [{}]
-    for axis in MATRIX_AXES:
-        if axis in matrix:
-            combinations = [dict(combination, **{axis: value(item)})
-                            for combination in combinations for item in matrix[axis]]
-    return combinations
-
-
-def legs(key, block, event='push'):
-    """The display name, labels and matrix values of each leg of a job that event starts: one leg
-    for each combination of the values of its matrix axes (os), or one for each entry of a matrix
-    that lists its legs under include: (the unit-test shards: os, shard and the shard count of). A
-    matrix chosen by the event is read as the one that event gets."""
+def legs(key, block):
+    """The display name, labels and matrix values of each leg of a job: one leg for each
+    combination of the values of its matrix axes (os), or one for each entry of a matrix that lists
+    its legs under include: (the unit-test shards: os, shard and the shard count of). The same legs
+    start on every event the workflow runs on."""
     name = one(re.findall(r'^    name: (.+)$', block, re.M), key + ' name')
     runs_on = one(re.findall(r'^    runs-on: (.+)$', block, re.M), key + ' runs-on')
-    chosen = EVENT_MATRIX.findall(block)
-    if chosen:
-        # Nothing else of the strategy names matrix values: no axis and no include: below it.
-        if re.search(r'^        [a-z]+:', block.split('\n    steps:')[0], re.M):
-            raise AssertionError(key + ': a matrix chosen by the event and written out too')
-        on_change, otherwise = one(chosen, key + ' matrix')
-        return expanded(key, name, runs_on, event_matrix(key, on_change if event in CHANGE_EVENTS else otherwise))
     if re.search(r'^      matrix: \S', block, re.M):
         raise AssertionError(key + ': a matrix written in a shape this reader does not read')
     combinations = [{}]
@@ -162,11 +139,14 @@ def expanded(key, name, runs_on, combinations):
     return result
 
 
-def ci_legs(event='push'):
-    """The legs of ci.yml that event starts, by display name."""
-    workflow = config()['workflows']['ci']
-    return {leg['name']: leg for key, block in jobs(read(workflow['path'])).items()
-            for leg in legs(key, block, event)}
+def workflow_legs(path):
+    """The legs of a workflow, by display name."""
+    return {leg['name']: leg for key, block in jobs(read(path)).items() for leg in legs(key, block)}
+
+
+def ci_legs():
+    """The legs of ci.yml, by display name."""
+    return workflow_legs(config()['workflows']['ci']['path'])
 
 
 def push_selection(block):
@@ -288,23 +268,50 @@ class Jobs(unittest.TestCase):
                 self.assertEqual(spec['job_id'], leg['job_id'])
                 self.assertEqual(spec['labels'], leg['labels'])
 
-    def test_macos_legs_start_on_a_push_to_main_and_not_on_a_pull_request_or_merge_group(self):
-        """The macOS legs are release evidence, taken from a push to main by their names, and not
-        required checks of a pull request or the merge queue, where the shared macOS runners held
-        the queue (#320): a pull request and a merge group start the Linux legs, each required by
-        its name, and nothing else; a push to main, or a call, starts every leg the gate names."""
-        workflow = config()['workflows']['ci']
-        every = sorted(spec['name'] for spec in workflow['jobs'].values())
-        linux = sorted(spec['name'] for spec in workflow['jobs'].values() if spec['profile'] == 'linux')
-        self.assertTrue(set(linux) < set(every), 'no macOS leg is named')
-        for event in ('push', 'workflow_call'):
-            with self.subTest(event=event):
-                self.assertEqual(sorted(ci_legs(event)), every)
-        for event in CHANGE_EVENTS:
-            with self.subTest(event=event):
-                self.assertEqual(sorted(ci_legs(event)), linux)
-                for leg in ci_legs(event).values():
-                    self.assertEqual(leg['labels'], ['ubuntu-latest'], leg['name'])
+    def test_the_evidence_is_the_linux_jobs_of_ci_and_no_macos_job(self):
+        """A release takes every Linux job of main's ci.yml run and nothing else: no macOS profile,
+        no macOS job, and no macOS leg in ci.yml, where a macOS job that got no runner would fail
+        the run the release takes."""
+        settings = config()
+        self.assertEqual(sorted(settings['workflows']), ['ci'])
+        workflow = settings['workflows']['ci']
+        self.assertEqual(sorted(spec['name'] for spec in workflow['jobs'].values()), EVIDENCE_JOBS)
+        self.assertEqual(sorted(ci_legs()), EVIDENCE_JOBS)
+        self.assertEqual(sorted(settings['profiles']), ['linux'])
+        for job_key, spec in workflow['jobs'].items():
+            with self.subTest(job=job_key):
+                self.assertEqual(spec['profile'], 'linux')
+                self.assertEqual(spec['labels'], ['ubuntu-latest'])
+        for leg in ci_legs().values():
+            self.assertEqual(leg['labels'], ['ubuntu-latest'], leg['name'])
+        self.assertNotIn('macos-latest', '\n'.join(
+            line for line in read(workflow['path']).split('\n') if not line.lstrip().startswith('#')))
+
+    def test_the_macos_legs_run_on_a_push_to_main_in_a_workflow_the_release_does_not_read(self):
+        """ci-macos.yml runs the macOS legs under the names they had in ci.yml, on a push to main
+        only, records no evidence, and runs what its ci.yml job runs on a push to main."""
+        text = read(MACOS)
+        self.assertEqual(text.split('\n')[0], 'name: CI (macOS)')
+        self.assertNotIn(MACOS, [workflow['path'] for workflow in config()['workflows'].values()])
+        self.assertNotIn('ci-macos', read(RELEASE))
+        triggers = text[text.index('\non:\n') + 1:text.index('\npermissions:')]
+        self.assertEqual(triggers, 'on:\n  push:\n    branches: [%s]\n' % config()['branch'])
+        found = workflow_legs(MACOS)
+        self.assertEqual(sorted(found), MACOS_JOBS)
+        for leg in found.values():
+            self.assertEqual(leg['labels'], ['macos-latest'], leg['name'])
+        self.assertNotIn('release_evidence.py', text)
+        self.assertNotIn('upload-artifact', text)
+        self.assertNotIn('--changed', text)
+        ours, theirs = jobs(text), jobs(read(config()['workflows']['ci']['path']))
+        self.assertEqual(sorted(ours), ['check', 'unit'])
+        for key, block in ours.items():
+            with self.subTest(job=key):
+                self.assertEqual(push_selection(block), push_selection(theirs[key]))
+                self.assertEqual(re.findall(r'^          JPACK_UNIT_SHARD: (.+)$', block, re.M),
+                                 re.findall(r'^          JPACK_UNIT_SHARD: (.+)$', theirs[key], re.M))
+                self.assertEqual(re.findall(r'^    name: (.+)$', block, re.M),
+                                 re.findall(r'^    name: (.+)$', theirs[key], re.M))
 
     def test_only_a_push_to_the_trusted_branch_is_evidence(self):
         settings = config()
@@ -371,7 +378,7 @@ class Checks(unittest.TestCase):
                         named)
         legs = settings['workflows']['ci']['jobs'].values()
         runner = [spec for spec in legs if spec['job_id'] == 'check']
-        self.assertEqual(len(runner), 2)
+        self.assertEqual(len(runner), 1)
         for spec in runner:
             # unit-tests runs in the Unit tests shards of the Runner leg's system, not in the leg: each
             # check is in the leg or in every shard of its system, and unit-tests in every shard.
@@ -410,33 +417,37 @@ class Checks(unittest.TestCase):
         self.assertEqual(found, 2, 'the Runner and Unit tests jobs')
 
     def test_every_job_runs_beside_the_others_and_is_never_skipped(self):
-        """Branch protection requires every Linux job by its name, each Linux shard leg among them,
+        """Branch protection requires every job of ci.yml by its name, each shard leg among them,
         so that a failed or cancelled shard blocks under its own name, and the release takes every
         job's evidence from a push to main by its name. A job that waited for another would only
-        lengthen the run, and a job skipped by a condition would count as passing."""
-        blocks = jobs(read(config()['workflows']['ci']['path']))
-        self.assertIn('unit', blocks)
-        self.assertIn('check', blocks)
-        for key, block in blocks.items():
-            with self.subTest(job=key):
-                self.assertNotRegex(block, r'(?m)^    needs:')
-                self.assertNotRegex(block, r'(?m)^    if:')
-                self.assertNotIn('needs.', block)
+        lengthen the run, and a job skipped by a condition would count as passing; the same holds
+        for the macOS legs of ci-macos.yml."""
+        for path in (config()['workflows']['ci']['path'], MACOS):
+            blocks = jobs(read(path))
+            self.assertIn('unit', blocks)
+            self.assertIn('check', blocks)
+            for key, block in blocks.items():
+                with self.subTest(workflow=path, job=key):
+                    self.assertNotRegex(block, r'(?m)^    needs:')
+                    self.assertNotRegex(block, r'(?m)^    if:')
+                    self.assertNotIn('needs.', block)
 
     def test_the_unit_shards_of_ci_run_every_group_once(self):
-        """On each system the shards ci.yml names, with the JPACK_UNIT_SHARD each sets, run every group
-        and the store conformance run exactly once between them: the evidence of the Unit tests legs
-        is the evidence of the whole unit-tests step."""
+        """On each system the shards ci.yml (Linux) and ci-macos.yml (macOS) name, with the
+        JPACK_UNIT_SHARD each sets, run every group and the store conformance run exactly once
+        between them: the evidence of the Unit tests legs is the evidence of the whole unit-tests
+        step, and the macOS shards are the whole step on macOS."""
         script = ROOT / UNIT_SCRIPT
-        block = jobs(read(config()['workflows']['ci']['path']))['unit']
-        setting = one(re.findall(r'^          JPACK_UNIT_SHARD: (.+)$', block, re.M), 'JPACK_UNIT_SHARD')
         serial, everything = unit_partition_trace(script, jobs='1')
         self.assertEqual(serial.returncode, 0, serial.stdout)
         shards = {}
-        for leg in ci_legs().values():
-            if leg['job_id'] == 'unit':
-                self.assertNotIn('${{', leg['name'])
-                shards.setdefault(leg['labels'][0], []).append(leg['expand'](setting))
+        for path in (config()['workflows']['ci']['path'], MACOS):
+            block = jobs(read(path))['unit']
+            setting = one(re.findall(r'^          JPACK_UNIT_SHARD: (.+)$', block, re.M), 'JPACK_UNIT_SHARD')
+            for leg in workflow_legs(path).values():
+                if leg['job_id'] == 'unit':
+                    self.assertNotIn('${{', leg['name'])
+                    shards.setdefault(leg['labels'][0], []).append(leg['expand'](setting))
         self.assertEqual(sorted(shards), ['macos-latest', 'ubuntu-latest'])
         for system, selections in shards.items():
             with self.subTest(system=system):
@@ -714,10 +725,10 @@ class Toolchain(unittest.TestCase):
         release = sorted(set(go_versions(read(RELEASE))))
         self.assertEqual(len(release), 1, release)
         version = release[0]
-        blocks = jobs(read(settings['workflows']['ci']['path']))
-        for key, block in blocks.items():
-            with self.subTest(job=key):
-                self.assertEqual(go_versions(block), [version])
+        for path in (settings['workflows']['ci']['path'], MACOS):
+            for key, block in jobs(read(path)).items():
+                with self.subTest(workflow=path, job=key):
+                    self.assertEqual(go_versions(block), [version])
         found = ci_legs()
         for job_key, spec in settings['workflows']['ci']['jobs'].items():
             with self.subTest(leg=job_key):
@@ -763,6 +774,155 @@ class Release(unittest.TestCase):
                       '          path: ${{ runner.temp }}/release-evidence.json\n'
                       '          if-no-files-found: error\n', listed[3] + '\n')
         self.assertIn('\n      - verify\n', found['package'])
+
+
+def the_gate():
+    """The vendored gate, loaded from its file (it is a script, not a package)."""
+    spec = importlib.util.spec_from_file_location('release_evidence_under_test', ROOT / GATE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+COMMIT = '5' * 40
+REPOSITORY = {'full_name': 'Judgment-Pack/judgment-pack-runner', 'id': 7001}
+STARTED = dt.datetime(2026, 12, 28, 12, 0, tzinfo=dt.timezone.utc)
+
+
+class MainRuns:
+    """Handwritten Actions API answers for main's runs at one commit, as the gate reads them: the
+    runs of one workflow by its id, a run, an attempt's jobs, a run's artifacts (none)."""
+
+    def __init__(self):
+        self.workflows, self.runs, self.jobs = {}, {}, {}
+
+    def workflow(self, path, name):
+        number = 100 + len(self.workflows)
+        self.workflows[Path(path).name] = {'id': number, 'path': path, 'name': name, 'state': 'active'}
+        return number
+
+    def run(self, path, conclusion, jobs, minutes=0):
+        """A completed push run at the commit with jobs, [(name, label, conclusion)]; minutes
+        after the others' start."""
+        workflow = self.workflows[Path(path).name]
+        number = 5000 + len(self.runs)
+        moment = (STARTED + dt.timedelta(minutes=minutes)).isoformat().replace('+00:00', 'Z')
+        self.runs[number] = {
+            'id': number, 'run_attempt': 1, 'workflow_id': workflow['id'], 'path': path,
+            'name': workflow['name'], 'head_sha': COMMIT, 'head_branch': 'main', 'event': 'push',
+            'pull_requests': [], 'status': 'completed', 'conclusion': conclusion,
+            'run_started_at': moment, 'created_at': moment, 'updated_at': moment,
+            'repository': dict(REPOSITORY), 'head_repository': dict(REPOSITORY)}
+        self.jobs[number] = [{
+            'id': number * 100 + index, 'name': name, 'run_id': number, 'run_attempt': 1,
+            'head_sha': COMMIT, 'head_branch': 'main', 'workflow_name': workflow['name'],
+            'status': 'completed', 'conclusion': result, 'labels': [label],
+            'runner_group_id': 0, 'runner_group_name': 'GitHub Actions',
+            'started_at': moment, 'completed_at': moment} for index, (name, label, result) in enumerate(jobs)]
+        return number
+
+    def api(self, gate):
+        answers = self
+
+        class Answers(gate.API):
+            def get(self, suffix, binary=False):
+                path, _, query = suffix.partition('?')
+                params = dict(item.split('=', 1) for item in query.split('&') if item)
+                first = params.get('page', '1') == '1'
+                parts = path.split('/')
+                if parts[:2] == ['actions', 'workflows'] and len(parts) == 3:
+                    return answers.workflows[parts[2]]
+                if parts[:2] == ['actions', 'workflows'] and parts[3:] == ['runs']:
+                    rows = [run for run in answers.runs.values() if run['workflow_id'] == int(parts[2])
+                            and run['head_sha'] == params['head_sha']]
+                    return {'total_count': len(rows), 'workflow_runs': rows if first else []}
+                if parts[:2] == ['actions', 'runs'] and len(parts) == 3:
+                    return answers.runs[int(parts[2])]
+                if parts[:2] == ['actions', 'runs'] and parts[3] == 'attempts' and parts[5:] == ['jobs']:
+                    rows = answers.jobs[int(parts[2])]
+                    return {'total_count': len(rows), 'jobs': rows if first else []}
+                if parts[:2] == ['actions', 'runs'] and parts[3:] == ['artifacts']:
+                    return {'total_count': 0, 'artifacts': []}
+                raise AssertionError('the gate asked for ' + suffix)
+        return Answers(REPOSITORY['full_name'])
+
+
+class Gate(unittest.TestCase):
+    """The gate's reading of main's ci.yml run, over handwritten API answers, up to the evidence
+    artifacts (the kit's own tests cover those; none are given here, so a run the gate takes stops
+    at artifact-coverage, after the run and every job passed). A macOS job, cancelled or failed,
+    never holds a release; a Linux job failed, cancelled or missing always does."""
+
+    def read_main(self, ci_jobs, ci_conclusion='success', macos_jobs=None, macos_conclusion='cancelled'):
+        gate, settings = the_gate(), config()
+        gate.check_config(settings)
+        answers = MainRuns()
+        answers.workflow(settings['workflows']['ci']['path'], settings['workflows']['ci']['name'])
+        answers.workflow(MACOS, 'CI (macOS)')
+        chosen = answers.run(settings['workflows']['ci']['path'], ci_conclusion, ci_jobs)
+        if macos_jobs is not None:
+            # Started after main's ci.yml run, so that a scan of it would find a newer failure.
+            answers.run(MACOS, macos_conclusion, macos_jobs, minutes=5)
+        source = {'source': COMMIT, 'repository': REPOSITORY['full_name'], 'repository_id': REPOSITORY['id'],
+                  'inputs': {}}
+        trail = {}
+        with self.assertRaises(gate.Refusal) as caught:
+            gate.verify_workflow(answers.api(gate), settings, source, 'ci', STARTED + dt.timedelta(hours=1),
+                                 {}, trail)
+        return caught.exception, trail, chosen
+
+    def linux_jobs(self, result=None, name=None):
+        """The jobs of main's ci.yml run, every one success but name, whose result is result (None
+        leaves it out)."""
+        found = []
+        for leg in sorted(ci_legs().values(), key=lambda leg: leg['name']):
+            if leg['name'] != name:
+                found.append((leg['name'], leg['labels'][0], 'success'))
+            elif result is not None:
+                found.append((leg['name'], leg['labels'][0], result))
+        return found
+
+    def macos_jobs(self, result):
+        return [(leg['name'], leg['labels'][0], result) for leg in sorted(workflow_legs(MACOS).values(),
+                                                                           key=lambda leg: leg['name'])]
+
+    def assert_taken(self, refusal, trail, chosen):
+        self.assertEqual(refusal.code, 'artifact-coverage', refusal.detail)
+        self.assertEqual(trail['run_id'], chosen)
+        self.assertEqual(trail['conclusion'], 'success')
+
+    def test_a_main_run_is_taken_whatever_its_macos_jobs_did(self):
+        for macos, conclusion in (('cancelled', 'cancelled'), ('failure', 'failure'), (None, None)):
+            with self.subTest(macos=macos):
+                jobs = None if macos is None else self.macos_jobs(macos)
+                self.assert_taken(*self.read_main(self.linux_jobs(), macos_jobs=jobs, macos_conclusion=conclusion))
+
+    def test_a_linux_job_failed_cancelled_or_missing_is_refused(self):
+        """Whether the run says so or not: with the run's conclusion as GitHub gives it, and with a
+        run that says success, where the job alone must refuse."""
+        self.assertEqual(sorted(name for name, _, _ in self.linux_jobs()), EVIDENCE_JOBS)
+        for name in EVIDENCE_JOBS:
+            for result in ('failure', 'cancelled', None):
+                jobs = self.linux_jobs(result, name)
+                runs = [('success', 'job-coverage')] if result is None else [
+                    (result, 'run-result'), ('success', 'job-result')]
+                for conclusion, code in runs:
+                    with self.subTest(job=name, result=result, run=conclusion):
+                        refusal, _, _ = self.read_main(jobs, conclusion, macos_jobs=self.macos_jobs('success'),
+                                                       macos_conclusion='success')
+                        self.assertEqual(refusal.code, code, refusal.detail)
+                        if code != 'run-result':
+                            self.assertIn(name, refusal.detail)
+
+    def test_macos_jobs_in_the_ci_run_would_hold_the_release(self):
+        """Why the macOS legs are a workflow of their own: in ci.yml's run, a macOS job that got no
+        runner fails the run the release takes, and the gate takes no job it does not name."""
+        jobs = self.linux_jobs() + self.macos_jobs('cancelled')
+        refusal, _, _ = self.read_main(jobs, 'cancelled')
+        self.assertEqual(refusal.code, 'run-result', refusal.detail)
+        refusal, _, _ = self.read_main(jobs, 'success')
+        self.assertEqual(refusal.code, 'job-coverage', refusal.detail)
+        self.assertIn('Runner (macos-latest)', refusal.detail)
 
 
 class Vendored(unittest.TestCase):

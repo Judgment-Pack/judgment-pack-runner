@@ -67,9 +67,11 @@ summary block, and anything you stopped on or chose not to do.
   shards, four on Linux and three on macOS (`Unit tests (<os>, i/n)`, `JPACK_UNIT_SHARD=i/n`),
   beside the Runner jobs, and the four release steps again in `Release contents` with the exact
   Go toolchain `release.yml` names. Branch protection requires every Linux job by its name: the
-  Linux Runner and shard legs, `Release contents`, `PostgreSQL store` and `DCO`. The macOS legs
-  start only on a push to main, where they are release evidence by their names, not on a pull
-  request or a merge group (#320). The longer steps are scripts under `scripts/checks/`.
+  Linux Runner and shard legs, `Release contents`, `PostgreSQL store` and `DCO`; these are
+  `ci.yml`, whose push-to-main run is the release's evidence. The macOS legs are `ci-macos.yml`,
+  which runs only on a push to main, not on a pull request or a merge group (#320), and is not
+  release evidence: a macOS failure on main is filed as an issue, not a release blocker. The
+  longer steps are scripts under `scripts/checks/`.
 - The real-Runtime tests need the binaries `scripts/checks/build-pinned.sh` builds into `.ci/bin`
   from pinned Runtime, Gateway and old-Runner commits (it needs network access to fetch them). A
   pin and the release name beside it are moved together. The two test steps fail if a named test

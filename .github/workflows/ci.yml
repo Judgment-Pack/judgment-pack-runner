@@ -2,19 +2,21 @@ name: CI
 
 # The check list is dev.json, run by scripts/dev/check.sh (the development kit's vendored runner);
 # the longer steps are scripts under scripts/checks/ with the comments they had here. The jobs run
-# side by side, none waiting for another, and branch protection requires each Linux job by its
-# name: `Unit tests (<os>, i/n)` runs one of the shards of the unit-tests step, four on Linux
+# side by side, none waiting for another, and branch protection requires each of them by its name:
+# `Unit tests (ubuntu-latest, i/n)` runs one of the four shards of the unit-tests step
 # (`Unit tests (ubuntu-latest, 1/4)` to `4/4`), so that a failed or cancelled shard blocks a merge
-# under its own name, and three on macOS (`Unit tests (macos-latest, 1/3)` to `3/3`). The macOS
-# jobs are not required checks: they run on a push to main, not on a pull request or a merge
-# group, and are release evidence under their names (#320). `Runner (<os>)` runs every other step but the release ones, `Release contents` runs the release
-# steps, and `PostgreSQL store` runs the postgresql store kind's tests against a service
-# container. Each sets up the exact toolchain release.yml names. On a pull request the
-# `Unit tests` and `Runner` jobs run only the steps jpdev.json maps the changed paths to
-# (`check.sh --changed`); on a push to main they run the whole list. `Release contents` runs its
-# four steps every time. A push to main also records each job's evidence
+# under its own name. `Runner (ubuntu-latest)` runs every other step but the release ones,
+# `Release contents` runs the release steps, and `PostgreSQL store` runs the postgresql store
+# kind's tests against a service container. Each sets up the exact toolchain release.yml names. On
+# a pull request the `Unit tests` and `Runner` jobs run only the steps jpdev.json maps the changed
+# paths to (`check.sh --changed`); on a push to main they run the whole list. `Release contents`
+# runs its four steps every time. A push to main also records each job's evidence
 # (scripts/dev/release_evidence.py capture), which the release takes at that commit instead of
-# running this workflow again (docs/releasing.md, "CI at the tag").
+# running this workflow again (docs/releasing.md, "CI at the tag"). Every job here is Linux: the
+# macOS legs, `Runner (macos-latest)` and `Unit tests (macos-latest, 1/3)` to `3/3`, are
+# ci-macos.yml, a workflow of their own that runs on a push to main and that a release does not
+# take: the release reads this workflow's run, which must have succeeded, and a macOS job that got
+# no runner here would fail that run.
 
 on:
   pull_request:
@@ -41,17 +43,10 @@ permissions:
 jobs:
   # The unit-tests step in shards (scripts/checks/unit-tests.sh, JPACK_UNIT_SHARD=i/n, which runs
   # row i of the script's table of n rows), each on a runner of its own. A shard builds the pinned
-  # binaries its tests run (build-pinned) and runs its groups, two at once. Linux runs four shards
-  # and macOS three; the macOS shards only where the macOS legs run (the matrix below). The hosted macOS runners are shared by the organization's repositories, five
-  # at once: on pull request #297's run two of its four macOS shards waited 4.7 and 6.6 minutes for
-  # one while other repositories' macOS jobs held the rest. Three, with `Runner (macos-latest)`
-  # beside them, keep this run's macOS jobs at four at once, and macOS, whose groups took 1850 s in
-  # all against Linux's 2501 s, still ends its longest shard within the longest group's time. A
-  # table of its own for macOS is the change
-  # the script's refusal rules allow: JPACK_UNIT_SHARD=i/n selects the table of n rows, and every
-  # run checks every table. On a pull request or a merge group a shard runs its groups only when
-  # the changed paths map to unit-tests, the same selection as the Runner job's, and otherwise ends
-  # with nothing run.
+  # binaries its tests run (build-pinned) and runs its groups, two at once. Linux runs four shards;
+  # ci-macos.yml runs the table of three on macOS, and every run checks every table. On a pull
+  # request or a merge group a shard runs its groups only when the changed paths map to
+  # unit-tests, the same selection as the Runner job's, and otherwise ends with nothing run.
   unit:
     name: Unit tests (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.of }})
     runs-on: ${{ matrix.os }}
@@ -59,12 +54,12 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # The macOS legs are not required checks of a pull request or the merge queue, and the shared
-      # macOS runners often take no job within 15 minutes, so a pull request and a merge group run
-      # the four Linux legs alone; a push to main runs all seven, under the names the release takes
-      # its evidence by (.github/ci-evidence.json, #320). A job's own `if` cannot read the matrix,
-      # so the matrix is chosen by the event; tools/test_ci_evidence.py reads both lists.
-      matrix: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && '{"include":[{"os":"ubuntu-latest","shard":1,"of":4},{"os":"ubuntu-latest","shard":2,"of":4},{"os":"ubuntu-latest","shard":3,"of":4},{"os":"ubuntu-latest","shard":4,"of":4}]}' || '{"include":[{"os":"ubuntu-latest","shard":1,"of":4},{"os":"ubuntu-latest","shard":2,"of":4},{"os":"ubuntu-latest","shard":3,"of":4},{"os":"ubuntu-latest","shard":4,"of":4},{"os":"macos-latest","shard":1,"of":3},{"os":"macos-latest","shard":2,"of":3},{"os":"macos-latest","shard":3,"of":3}]}') }}
+      matrix:
+        include:
+          - {os: ubuntu-latest, shard: 1, of: 4}
+          - {os: ubuntu-latest, shard: 2, of: 4}
+          - {os: ubuntu-latest, shard: 3, of: 4}
+          - {os: ubuntu-latest, shard: 4, of: 4}
     steps:
       # The whole history, so that --changed finds the merge base with the base branch.
       - uses: actions/checkout@v4
@@ -110,9 +105,8 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # As the shards: `Runner (macos-latest)` runs on a push to main, not on a pull request or a
-      # merge group (#320).
-      matrix: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && '{"os":["ubuntu-latest"]}' || '{"os":["ubuntu-latest","macos-latest"]}') }}
+      matrix:
+        os: [ubuntu-latest]
     steps:
       # The whole history, so that --changed finds the merge base with the base branch.
       - uses: actions/checkout@v4

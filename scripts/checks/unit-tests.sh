@@ -9,12 +9,12 @@ bin=$root/.ci/bin
 # disjoint and exhaustive, including future names, examples and fuzz seed corpus.
 # Every invocation keeps race instrumentation and the default package timeout.
 retained='^(TestColumn|TestSelectedLeaf)'
-# CI runs the groups in shards, each in a job of its own (ci.yml, `Unit tests
-# (<os>, i/n)`): JPACK_UNIT_SHARD=i/n runs only the groups of row i of the shard
+# CI runs the groups in shards, each in a job of its own (`Unit tests (<os>,
+# i/n)`): JPACK_UNIT_SHARD=i/n runs only the groups of row i of the shard
 # table of n rows, unit_shards_<n>, and only that shard runs the store
 # conformance run (`store`) when its row names it. There is a table for each
-# count of shards CI runs: four on Linux, three on macOS, whose hosted runners
-# the organization's repositories share (ci.yml). Rows name groups by their
+# count of shards CI runs: four on Linux (ci.yml), three on macOS (ci-macos.yml),
+# whose hosted runners the organization's repositories share. Rows name groups by their
 # number in unit_groups below. In each table every group and `store` are in
 # exactly one row and the table has the rows its name says, and every run,
 # sharded or not, refuses tables where that does not hold before it starts

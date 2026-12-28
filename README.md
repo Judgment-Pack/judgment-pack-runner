@@ -1009,7 +1009,10 @@ how, and states the security boundary of this pilot.
 
 CI runs formatting, vet, race tests and real-Runtime integration on Linux and
 macOS. The workflow pins exact Runtime and Gateway revisions so release, audit, mapping
-and offline verification tests run against a reproducible evaluator contract.
+and offline verification tests run against a reproducible evaluator contract. A release
+takes the Linux jobs of main's CI at the tagged commit as its evidence; the macOS jobs run
+on main in a workflow of their own and do not hold a release
+([docs/releasing.md](docs/releasing.md#what-the-release-does-not-take)).
 
 
 ### Job and run lists
