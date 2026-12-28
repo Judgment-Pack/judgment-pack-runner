@@ -320,8 +320,15 @@ paged, `paging_source_unknown`; a parameter the source's request does not carry,
 Gateway connections is never paged, `paging_durable_unsupported`. Each page is
 asked in one session and kept as its own receipt; the cursor advances only when
 the run made from the occurrence completes, and a failed or interrupted run
-leaves it. `GET /v1/jobs/{job}/cursors` answers each paged source's cursor: its
-kind, its value, the run that last moved it and when, and whether its window is
+leaves it. A read that stops at the dialect's `maxPages` moves nothing and is
+held (`held: "bound"`), unless the rule also names `position` and
+`positionFirst`, a string case parameter the request carries at the member its
+next reference fills: the read is then left unfinished at the next reference
+its last page named, for a window or a change cursor, and the next run
+continues from it, so that a feed longer than `maxPages` is read over several
+runs, `maxPages` pages each, and the cursor moves when a run reads its last
+page. `GET /v1/jobs/{job}/cursors` answers each paged source's cursor: its
+kind, its value, the run that last moved it and when, and whether a read is
 unfinished. An occurrence's `paging` and a run's paged read say what was read;
 pages held for a throttled attempt are kept on the record, private, and no route
 serves them. An `occurrence.ready` entry that names a source in `fullReRead` or

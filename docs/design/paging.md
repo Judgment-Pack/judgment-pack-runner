@@ -215,9 +215,9 @@ names a next reference fails its occurrence and leaves the cursor.
   unread, carries no `to`. A cursor that cannot keep a position there is held
   in the open: the advance names `held: "bound"`, in the occurrence's and the
   run's paged read, and the occurrence's `occurrence.ready` entry names the
-  source in `cursorHeld` (entry version `"6"`). That is every change cursor,
-  a window whose rule names no `position`, and an empty window (its end not
-  after its start).
+  source in `cursorHeld` (entry version `"6"`). That is a cursor whose rule
+  names no `position` (a change cursor's, or a window's), and an empty window
+  (its end not after its start).
 - **A window wider than the bound** (#300). A window's rule may name
   `position`, a case parameter of type `string` that the source's request
   carries exactly at the member its next reference fills (`{"$param": …}` at
@@ -241,6 +241,53 @@ names a next reference fails its occurrence and leaves the cursor.
   the same window is read again from its first page (`positionFirst`), once,
   as a `fullReRead`. A rule that names no position, on a row an earlier rule
   left unfinished, reads the same window from its first page.
+- **A change feed longer than the bound** (#303). A change cursor's rule may
+  name `position` and `positionFirst` as a window's does, held to the same
+  form: a case parameter of type `string`, other than the cursor's own, that
+  the source's request carries exactly at the member `fills` names
+  (`paging_parameter_unknown` otherwise; the two are named together,
+  `invalid_paging_rule` otherwise). A cursor whose own parameter is the member
+  `fills` names has no member left for it, and stays held at the bound. A read
+  the bound ends is then left **unfinished**, as a window's is: the advance
+  names `unfinished: {position}`, the next reference the last page named (a
+  change read has no `end`), and the run that completes writes the row with
+  its value unchanged, the reference the read began from, and that marker
+  beside it, in the transaction that records the run completed, under the
+  run's claim and the same guard as a window's (the row's value and its
+  unfinished position). The next occurrence fills the case's cursor parameter
+  with the value as before and its position with the one kept, so the case
+  retained in the run says where the read began and where its first page was
+  (RFC 0033, sections 9 and 13: that the case's cursor is where the earlier
+  run stopped is the operator's say); its advance names the position it
+  continued in `continued`. The read that reaches a page naming no next
+  reference finishes it: the value moves to the last page's `reference`, as
+  it does for a read that fits the bound, and the marker is cleared. A feed of
+  three times `maxPages` pages is read over three runs, each recording the
+  records of its own pages, and the run that reads the last page ends with
+  the feed's final reference and no `held`. A run that fails, or is
+  interrupted, after reading pages moves nothing, so the position the earlier
+  run kept is the one the next occurrence continues from.
+  - *What is established.* RFC 0033 does not establish that the records of a
+    read the bound ended are distinct or complete, nor that a reference means
+    what the source says it means (section 9), and states no delivery
+    guarantee. Runner adds none: it does not remove a record a source
+    repeats, and a record may be in two runs when the source repeats it, or
+    when a position that expired is read again.
+  - *An expired position.* A `410` to the first page of a continued change
+    read starts it again from the cursor's `first` value, once, with the
+    position at `positionFirst`, as an expired change reference does; the read
+    says `fullReRead`, and the position it leaves is the new read's. A window
+    is read again from its own start because it keeps its end. A change read
+    has none to keep, and the value its position was kept beside may have
+    expired as well, so `first` is the one reference that can be asked.
+  - *No progress.* A read the bound ends, whose cursor keeps a position, and
+    whose last page names a reference the read began from or has followed,
+    fails the occurrence (`read-failed`, class `preparation`) and leaves the
+    cursor, as a repeated reference does before the bound (RFC 0033, section
+    4, step 6). The bound does not follow its reference, but a kept position
+    makes the next run follow it, and every run would then read the same
+    pages. This holds for a window's position as for a change cursor's. A
+    cursor that names no position is held at the bound as before.
 - **A change read without a reference.** A change cursor's read that ends at
   `no-next` reads the next run's reference at `reference` in the last page: a
   string of 1 to 8192 bytes. A last page that names none there (absent, `null`,
@@ -299,16 +346,17 @@ names a next reference fails its occurrence and leaves the cursor.
   same cursor value, in a new session, which is no full re-read and is not
   recorded as one. A `410` to the first page's request expired the cursor: a
   change cursor's read from a value other than its `first` is started again
-  from `first`, in a new session; the occurrence's and run's paged read say
-  `fullReRead`, and the occurrence's `occurrence.ready` entry names the source
+  from `first`, in a new session (so is a change read continued from a kept
+  position, its position at `positionFirst`); the occurrence's and run's paged
+  read say `fullReRead`, and the occurrence's `occurrence.ready` entry names the source
   in `fullReRead` (entry version `"6"`). A source's read is started again once:
   a second `410`, a `410` to a first page read from `first`, or one to a
   window's first page, fails the occurrence and leaves the cursor.
 - **Reading a job's cursors** (#300): `GET /v1/jobs/{job}/cursors` answers,
   for each paged source the job's paging names, in its order, the cursor's
   kind, its value, the run that last moved it and when (none of the three
-  while no run has), and `windowUnfinished`, with the unfinished window's
-  end and position. It reads through the request's view of the store, after
+  while no run has), and `windowUnfinished`, true for a window or a change
+  read the bound left unfinished, with its end (a window's) and position. It reads through the request's view of the store, after
   the job's own read, so a request of another scope, or of none for a job
   under one, is answered the job's not-found byte for byte; on the
   PostgreSQL kind it is a held route, read on the request login under the
