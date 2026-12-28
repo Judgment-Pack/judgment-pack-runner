@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The Core version a pack declares selects its evaluator on ordinary runs as
@@ -893,6 +894,61 @@ func TestCore060CheckedOnlyByARuntimeThatSaysItEvaluatesIt(t *testing.T) {
 		if supportedEvaluatorSpec(version, &ConversionContract{}) {
 			t.Fatalf("the selected path admitted %s", version)
 		}
+	}
+}
+
+// A version invocation that did not exit gave no answer to read: the Runtime
+// could not start, was killed, or was still running at the deadline, whatever
+// it wrote before. That says nothing about which Core the Runtime evaluates,
+// so it is Runner's own fault (500 store_error), as a packs schema invocation
+// that did not exit is, and never the refusal that the Runtime does not read
+// the pack's Core. A Runtime that exited, with any status, without saying it
+// evaluates the version is still refused as 422 runtime_core_unsupported. No
+// release is saved, and the Runtime is never given the pack.
+func TestCoreVersionAnswerThatDidNotExitIsRunnersFault(t *testing.T) {
+	storeError := `{"error":{"code":"store_error","message":"The local runner could not complete this request.","retryable":false}}` + "\n"
+	for _, c := range []struct {
+		name, version string
+		deadline      time.Duration
+		code          int
+		want          string
+	}{
+		{"a Runtime that could not start", "", 0, 500, storeError},
+		{"a Runtime killed after it wrote that it evaluates 0.6.0", "printf '%s' '" + versionReadsCore060 + "'; kill -9 $$", 0, 500, storeError},
+		{"a Runtime still running at the deadline", "exec sleep 60", 2 * time.Second, 500, storeError},
+		{"a Runtime that exited with a failure after it wrote that it evaluates 0.6.0", "printf '%s\\n' '" + versionReadsCore060 + "'; exit 1", 0, 422, core060Unsupported},
+		{"a Runtime that exited and evaluates 0.5.0 at most", "printf '%s\\n' '" + versionReadsCore050 + "'; exit 0", 0, 422, core060Unsupported},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := journalConfig(t)
+			log := filepath.Join(t.TempDir(), "invocations.log")
+			// journalConfig's Runtime is a text file, which cannot start.
+			if c.version != "" {
+				cfg.Runtime = filepath.Join(t.TempDir(), "version-runtime")
+				script := "#!/bin/sh\nPATH=/usr/bin:/bin\nexport PATH\nprintf '%s\\n' \"$*\" >> '" + log + "'\ncase \"$1 $2\" in\n'version --format') " + c.version + " ;;\nesac\nexit 9\n"
+				must(t, os.WriteFile(cfg.Runtime, []byte(script), 0700))
+			}
+			s := openJournal(t, cfg)
+			t.Cleanup(s.Close)
+			req := httptest.NewRequest("POST", "/v1/previews", strings.NewReader(previewOf(core060JournalPack)))
+			req.Header.Set("Authorization", "Bearer "+journalBearer)
+			if c.deadline > 0 {
+				ctx, cancel := context.WithTimeout(context.Background(), c.deadline)
+				defer cancel()
+				req = req.WithContext(ctx)
+			}
+			res := httptest.NewRecorder()
+			s.Handler(journalBearer).ServeHTTP(res, req)
+			if res.Code != c.code || res.Body.String() != c.want {
+				t.Fatalf("answered %d %s", res.Code, res.Body.String())
+			}
+			if n := releasesHeld(t, s); n != 0 {
+				t.Fatal("a check that was not answered saved a release:", n)
+			}
+			if got := takeLog(t, log); c.version != "" && got != "version --format json\n" {
+				t.Fatalf("the Runtime was invoked\n%s", got)
+			}
+		})
 	}
 }
 

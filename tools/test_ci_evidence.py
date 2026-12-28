@@ -82,14 +82,53 @@ def steps(block):
 
 MATRIX_AXES = ('os',)
 MATRIX_LEG = re.compile(r'          - \{([a-z]+: [A-Za-z0-9_.-]+(?:, [a-z]+: [A-Za-z0-9_.-]+)*)\}')
+# A matrix chosen by the event (#320): the first JSON text on a pull request or a merge group, the
+# second on any other event, a push to main among them.
+CHANGE_EVENTS = ('pull_request', 'merge_group')
+EVENT_MATRIX = re.compile(
+    r"^      matrix: \$\{\{ fromJSON\(\(github\.event_name == 'pull_request' \|\| "
+    r"github\.event_name == 'merge_group'\) && '([^']*)' \|\| '([^']*)'\) \}\}$", re.M)
 
 
-def legs(key, block):
-    """The display name, labels and matrix values of each leg of a job: one leg for each
-    combination of the values of its matrix axes (os), or one for each entry of a matrix that
-    lists its legs under include: (the unit-test shards: os, shard and the shard count of)."""
+def event_matrix(key, text):
+    """The combinations of a matrix written as JSON: one for each entry of its include list, or one
+    for each combination of the values of its axes (os). Values are read as the text a name shows."""
+    matrix = json.loads(text)
+    if not isinstance(matrix, dict):
+        raise AssertionError('%s: the matrix %r is not an object' % (key, text))
+
+    def value(item):
+        if isinstance(item, bool) or not isinstance(item, (str, int)):
+            raise AssertionError('%s: the matrix value %r is not a string or a whole number' % (key, item))
+        return str(item)
+    if set(matrix) == {'include'}:
+        return [{axis: value(item) for axis, item in entry.items()} for entry in matrix['include']]
+    if not matrix or not set(matrix) <= set(MATRIX_AXES):
+        raise AssertionError('%s: the matrix %r is neither an include list nor axes %r' % (key, text, MATRIX_AXES))
+    combinations = [{}]
+    for axis in MATRIX_AXES:
+        if axis in matrix:
+            combinations = [dict(combination, **{axis: value(item)})
+                            for combination in combinations for item in matrix[axis]]
+    return combinations
+
+
+def legs(key, block, event='push'):
+    """The display name, labels and matrix values of each leg of a job that event starts: one leg
+    for each combination of the values of its matrix axes (os), or one for each entry of a matrix
+    that lists its legs under include: (the unit-test shards: os, shard and the shard count of). A
+    matrix chosen by the event is read as the one that event gets."""
     name = one(re.findall(r'^    name: (.+)$', block, re.M), key + ' name')
     runs_on = one(re.findall(r'^    runs-on: (.+)$', block, re.M), key + ' runs-on')
+    chosen = EVENT_MATRIX.findall(block)
+    if chosen:
+        # Nothing else of the strategy names matrix values: no axis and no include: below it.
+        if re.search(r'^        [a-z]+:', block.split('\n    steps:')[0], re.M):
+            raise AssertionError(key + ': a matrix chosen by the event and written out too')
+        on_change, otherwise = one(chosen, key + ' matrix')
+        return expanded(key, name, runs_on, event_matrix(key, on_change if event in CHANGE_EVENTS else otherwise))
+    if re.search(r'^      matrix: \S', block, re.M):
+        raise AssertionError(key + ': a matrix written in a shape this reader does not read')
     combinations = [{}]
     for axis in MATRIX_AXES:
         matrix = re.findall(r'^        %s: \[(.*)\]$' % axis, block, re.M)
@@ -107,6 +146,11 @@ def legs(key, block):
             if not entry:
                 raise AssertionError('%s: matrix include entry %r is not {key: value, ...}' % (key, line))
             combinations.append(dict(item.split(': ') for item in entry.group(1).split(', ')))
+    return expanded(key, name, runs_on, combinations)
+
+
+def expanded(key, name, runs_on, combinations):
+    """One leg for each combination, its name and labels with the combination's values."""
     result = []
     for combination in combinations:
         def expand(text, combination=combination):
@@ -118,10 +162,11 @@ def legs(key, block):
     return result
 
 
-def ci_legs():
+def ci_legs(event='push'):
+    """The legs of ci.yml that event starts, by display name."""
     workflow = config()['workflows']['ci']
     return {leg['name']: leg for key, block in jobs(read(workflow['path'])).items()
-            for leg in legs(key, block)}
+            for leg in legs(key, block, event)}
 
 
 def push_selection(block):
@@ -243,6 +288,24 @@ class Jobs(unittest.TestCase):
                 self.assertEqual(spec['job_id'], leg['job_id'])
                 self.assertEqual(spec['labels'], leg['labels'])
 
+    def test_macos_legs_start_on_a_push_to_main_and_not_on_a_pull_request_or_merge_group(self):
+        """The macOS legs are release evidence, taken from a push to main by their names, and not
+        required checks of a pull request or the merge queue, where the shared macOS runners held
+        the queue (#320): a pull request and a merge group start the Linux legs, each required by
+        its name, and nothing else; a push to main, or a call, starts every leg the gate names."""
+        workflow = config()['workflows']['ci']
+        every = sorted(spec['name'] for spec in workflow['jobs'].values())
+        linux = sorted(spec['name'] for spec in workflow['jobs'].values() if spec['profile'] == 'linux')
+        self.assertTrue(set(linux) < set(every), 'no macOS leg is named')
+        for event in ('push', 'workflow_call'):
+            with self.subTest(event=event):
+                self.assertEqual(sorted(ci_legs(event)), every)
+        for event in CHANGE_EVENTS:
+            with self.subTest(event=event):
+                self.assertEqual(sorted(ci_legs(event)), linux)
+                for leg in ci_legs(event).values():
+                    self.assertEqual(leg['labels'], ['ubuntu-latest'], leg['name'])
+
     def test_only_a_push_to_the_trusted_branch_is_evidence(self):
         settings = config()
         workflow = settings['workflows']['ci']
@@ -347,9 +410,10 @@ class Checks(unittest.TestCase):
         self.assertEqual(found, 2, 'the Runner and Unit tests jobs')
 
     def test_every_job_runs_beside_the_others_and_is_never_skipped(self):
-        """Branch protection requires every job by its name, each shard leg among them, so that a
-        failed or cancelled shard blocks under its own name. A job that waited for another would
-        only lengthen the run, and a job skipped by a condition would count as passing."""
+        """Branch protection requires every Linux job by its name, each Linux shard leg among them,
+        so that a failed or cancelled shard blocks under its own name, and the release takes every
+        job's evidence from a push to main by its name. A job that waited for another would only
+        lengthen the run, and a job skipped by a condition would count as passing."""
         blocks = jobs(read(config()['workflows']['ci']['path']))
         self.assertIn('unit', blocks)
         self.assertIn('check', blocks)

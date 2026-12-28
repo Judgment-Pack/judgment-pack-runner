@@ -58,14 +58,19 @@ pull request on top of main and of the groups ahead of it, and runs CI and `DCO`
 by hand or by a workflow. CI on a merge group runs the steps its changes map to, as on a pull
 request; the push to main that follows runs the whole list, and that run is the evidence a
 release takes. A new push to a pull request cancels that pull request's CI run in progress; a
-run of main or of a merge group is never cancelled.
+run of main or of a merge group is never cancelled, and each has a concurrency group of its own,
+by event and commit, so the push to main does not wait behind the merge group of the same commit.
 
-Branch protection requires each CI job by its name, and the jobs run side by side, none
-waiting for another: `Runner (ubuntu-latest)`, `Runner (macos-latest)`, `Release contents`,
-`PostgreSQL store`, the seven unit-test shards `Unit tests (ubuntu-latest, 1/4)` to
-`Unit tests (ubuntu-latest, 4/4)` and `Unit tests (macos-latest, 1/3)` to
-`Unit tests (macos-latest, 3/3)`, and `DCO`. A failed or cancelled shard blocks the merge under
-its own name; the `Runner` jobs do not wait for the shards.
+Branch protection requires each Linux CI job by its name, and the jobs run side by side, none
+waiting for another: `Runner (ubuntu-latest)`, `Release contents`, `PostgreSQL store`, the four
+unit-test shards `Unit tests (ubuntu-latest, 1/4)` to `Unit tests (ubuntu-latest, 4/4)`, and
+`DCO`. A failed or cancelled shard blocks the merge under its own name; the `Runner` jobs do not
+wait for the shards. The macOS jobs, `Runner (macos-latest)` and `Unit tests (macos-latest, 1/3)`
+to `Unit tests (macos-latest, 3/3)`, are not required checks and do not start on a pull request
+or a merge group: the shared macOS runners often took no job within 15 minutes, and a job
+cancelled so dropped pull requests from the queue (#320). They run on every push to main, under
+the same names, and are release evidence (below, "CI at the tag"), so a macOS-only defect is
+found on main after the merge, and before a release.
 
 `DCO` is a workflow of this repository (`.github/workflows/dco.yml`): every commit of the pull
 request carries `Signed-off-by:` naming its own author; a commit an app made is exempt.

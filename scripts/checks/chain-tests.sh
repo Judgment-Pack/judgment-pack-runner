@@ -11,8 +11,8 @@
 # companion with `packs covers` (#210).
 # Ordinary runs of Core 0.2.0-draft, 0.3.0 and 0.5.0 packs side by side use
 # the companion that reads and evaluates Core 0.5.0, and a 0.5.0 pack must be
-# refused by the tested Runtime and the retained-column companion, which do
-# not say they evaluate it (#232). So do Core 0.2.0-draft, 0.3.0, 0.5.0 and
+# refused by the earlier Runtime and the retained-column companion, which do
+# not say they evaluate it (#232); the tested Runtime evaluates 0.5.0. So do Core 0.2.0-draft, 0.3.0, 0.5.0 and
 # 0.6.0 side by side through the companion that reads and evaluates Core
 # 0.6.0, and a 0.6.0 pack must be refused by the Core 0.5.0 companion, the
 # earlier Runtime and the retained-column companion, which do not say they

@@ -380,14 +380,17 @@ that says it of 0.5.0 alone does not read a 0.6.0 pack. Runner asks before the R
 the pack, and reads the answer exactly: a duplicated member, or a member named as one of these
 but for case, is not read as a yes. An answer that does not say so, or that cannot be read,
 refuses the check as 422 `runtime_core_unsupported`, naming the version, and no release is
-saved. A Runtime that does not read 0.5.0 or 0.6.0 therefore never reports such a pack as
-invalid. In a workflow stage whose pack declares a Core other than 0.2.0-draft, a Core
-evaluation error is recorded as an interrupted attempt; this is tracked in #234. The selected
-path refuses a 0.5.0 or 0.6.0 pack by name, as 422 `invalid_pack`: the companion it installs is
-written against Core 0.3.0. No pack is
-ever upgraded: Runner gives the Runtime the release's pack unchanged, refuses an answer that
-names another Core version, and binds responses, release tests and replay to the retained pack's
-version. Each run's result and audit record name the version (`evaluatorSpecVersion`), and
+saved; an invocation that did not exit, because the Runtime could not start, was stopped or was
+still running at the deadline, gave no answer, and is answered 500 `store_error`. A Runtime
+that does not read 0.5.0 or 0.6.0 therefore never reports such a pack as invalid. In a workflow
+stage, a Core evaluation error is recorded as a failed attempt, with its envelope, when the
+envelope names the Core version the stage's pack declares, as on an ordinary run; an envelope
+that names another version is not read as an evaluation error. The selected path refuses a
+0.5.0 or 0.6.0 pack by name, as 422 `invalid_pack`: the companion it installs is written against
+Core 0.3.0. No pack is ever upgraded: Runner gives the Runtime the release's pack unchanged,
+refuses an answer that names another Core version, and binds responses, release tests and replay
+to the retained pack's version. Each run's result and audit record name the version
+(`evaluatorSpecVersion`), and
 `verify-run` refuses a record that names another one than the release's pack declares. A pack
 that declares any other version is refused by name, the unreleased working selector
 `0.4.0-draft` and `0.4.0` among them. The manual profile retains 0.2.0-draft. This package does
@@ -478,7 +481,10 @@ configVersion 5 needs Runtime 0.25.0 or later. Runner first asks the pinned Runt
 with `packs schema --format json`, whether it lists `"5"` among its
 `supportedConfigVersions`. An answer that does not, or that cannot be read, refuses the
 check as 422 `comparable_facts_unsupported` before the Runtime is given the
-configuration, and no release is saved. Under manual admission the option is refused
+configuration, and no release is saved. An invocation that did not exit, because the
+Runtime could not start, was stopped or was still running at the deadline, gave no answer
+and says nothing of what the Runtime reads: it is answered 500 `store_error`, and no
+release is saved. Under manual admission the option is refused
 as 409 `manual_profile_unsupported`. Without the option a release has the configVersion
 3 configuration every earlier release has, and runs on an earlier Runtime as before.
 
