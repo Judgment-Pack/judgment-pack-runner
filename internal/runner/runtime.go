@@ -354,7 +354,7 @@ func (s *Service) evaluate(ctx context.Context, r Release, input Input, dir stri
 	// A release checked against a supplied reviewed set still holds the lock
 	// it was checked against: packs covers is not asked again, and its answer
 	// stands only for these bytes (reviewed_set.go).
-	if r.SuppliedReviewedSet != nil && !heldToSuppliedReviewedSet(r) {
+	if keepsUnheldReviewedSet(r) {
 		return nil, nil, nil, nil, errors.New("release reviewed-set lock digest mismatch")
 	}
 	bin := filepath.Join(s.cfg.Dir, "runtimes", strings.TrimPrefix(r.RuntimeDigest, "sha256:"))

@@ -250,7 +250,7 @@ func (s *Service) servedRunIn(st runStore, r Run) (runResponse, error) {
 		if release, err = st.release(r.ReleaseID); err != nil {
 			return runResponse{}, err
 		}
-		if release.SuppliedReviewedSet != nil && !heldToSuppliedReviewedSet(release) {
+		if keepsUnheldReviewedSet(release) {
 			return runResponse{}, errors.New("release reviewed-set lock digest mismatch")
 		}
 	}

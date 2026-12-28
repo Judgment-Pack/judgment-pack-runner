@@ -1,10 +1,14 @@
 package runner
 
 import (
+	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Runner #210: the configuration a release is given, the Runtime it asks
@@ -287,5 +291,54 @@ func TestBootRequirementHoldsJobsToReleasesCheckedWithComparableFacts(t *testing
 	res := serve(t, s, "POST", "/v1/jobs/"+before.ID+"/upgrade", string(encode(UpgradeJobRequest{ReleaseID: upgradeTo.ID, BaseReleaseID: old, BaseRevision: 1, Reviewed: true})), nil)
 	if res.Code != 200 {
 		t.Fatalf("upgrading to a release checked with it: %d %s", res.Code, res.Body.String())
+	}
+}
+
+// A packs schema invocation that did not exit gave no answer to read: the
+// Runtime could not start, was killed, or was still running at the deadline,
+// whatever it wrote before. That says nothing about what the Runtime supports,
+// so it is Runner's own fault (500 store_error), as a packs covers invocation
+// that did not exit is, and never the refusal that the Runtime is too old. No
+// release is saved, and nothing else is asked of the Runtime (#229).
+func TestComparableFactsSchemaThatDidNotExitIsRunnersFault(t *testing.T) {
+	want := `{"error":{"code":"store_error","message":"The local runner could not complete this request.","retryable":false}}` + "\n"
+	for _, c := range []struct {
+		name, schema string
+		deadline     time.Duration
+	}{
+		{"a Runtime that could not start", "", 0},
+		{"a Runtime killed after it wrote that it reads version five", "printf '%s' '" + schemaReadsFive + "'; kill -9 $$", 0},
+		{"a Runtime still running at the deadline", "exec sleep 60", 2 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := journalConfig(t)
+			log := filepath.Join(t.TempDir(), "invocations.log")
+			// journalConfig's Runtime is a text file, which cannot start.
+			if c.schema != "" {
+				cfg.Runtime = filepath.Join(t.TempDir(), "schema-runtime")
+				script := "#!/bin/sh\nPATH=/usr/bin:/bin\nexport PATH\nprintf '%s\\n' \"$*\" >> '" + log + "'\ncase \"$1 $2\" in\n'packs schema') " + c.schema + " ;;\nesac\nexit 9\n"
+				must(t, os.WriteFile(cfg.Runtime, []byte(script), 0700))
+			}
+			s := openJournal(t, cfg)
+			t.Cleanup(s.Close)
+			req := httptest.NewRequest("POST", "/v1/previews", strings.NewReader(checkRequest(true)))
+			req.Header.Set("Authorization", "Bearer "+journalBearer)
+			if c.deadline > 0 {
+				ctx, cancel := context.WithTimeout(context.Background(), c.deadline)
+				defer cancel()
+				req = req.WithContext(ctx)
+			}
+			res := httptest.NewRecorder()
+			s.Handler(journalBearer).ServeHTTP(res, req)
+			if res.Code != 500 || res.Body.String() != want {
+				t.Fatalf("answered %d %s", res.Code, res.Body.String())
+			}
+			if n := releasesHeld(t, s); n != 0 {
+				t.Fatal("a failed check saved a release:", n)
+			}
+			if got := takeLog(t, log); c.schema != "" && got != "packs schema --format json\n" {
+				t.Fatalf("the Runtime was invoked\n%s", got)
+			}
+		})
 	}
 }

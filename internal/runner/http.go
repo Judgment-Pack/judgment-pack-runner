@@ -192,7 +192,7 @@ func (s *Service) handler(token string, identity *Identity, service bool) http.H
 		// As the run routes refuse it, so an export refuses a release whose
 		// supplied lock is no longer the bytes its digest names, rather than
 		// carry it under the release digest (reviewed_set.go).
-		if release.SuppliedReviewedSet != nil && !heldToSuppliedReviewedSet(release) {
+		if keepsUnheldReviewedSet(release) {
 			failure(w, errors.New("release reviewed-set lock digest mismatch"))
 			return
 		}
