@@ -37,6 +37,9 @@ type pagedFeed struct {
 	key    ed25519.PrivateKey
 	pages  int
 	answer func(c pagedCall) int
+	// nextOf, when set, names the next reference page k gives instead of
+	// ref-(k+1), "" for the end of the feed there.
+	nextOf func(k int) string
 	url    string
 	mu     sync.Mutex
 	calls  []pagedCall
@@ -95,8 +98,15 @@ func (f *pagedFeed) serve(w http.ResponseWriter, r *http.Request) {
 		k, _ = strconv.Atoi(strings.TrimPrefix(c.cursor, "ref-"))
 	}
 	page := map[string]any{"items": []int{2 * k, 2*k + 1}}
+	next := ""
 	if k+1 < f.pages {
-		page["next"] = "ref-" + strconv.Itoa(k+1)
+		next = "ref-" + strconv.Itoa(k+1)
+	}
+	if f.nextOf != nil {
+		next = f.nextOf(k)
+	}
+	if next != "" {
+		page["next"] = next
 	} else {
 		page["latest"] = "after-" + c.since
 	}
