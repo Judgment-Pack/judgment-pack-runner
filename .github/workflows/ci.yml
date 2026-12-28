@@ -2,11 +2,12 @@ name: CI
 
 # The check list is dev.json, run by scripts/dev/check.sh (the development kit's vendored runner);
 # the longer steps are scripts under scripts/checks/ with the comments they had here. The jobs run
-# side by side, none waiting for another, and branch protection requires each by its name:
-# `Unit tests (<os>, i/n)` runs one of the shards of the unit-tests step, four on Linux
-# (`Unit tests (ubuntu-latest, 1/4)` to `4/4`) and three on macOS (`Unit tests (macos-latest,
-# 1/3)` to `3/3`), so that a failed or cancelled shard blocks a merge under its own name;
-# `Runner (<os>)` runs every other step but the release ones, `Release contents` runs the release
+# side by side, none waiting for another, and branch protection requires each Linux job by its
+# name: `Unit tests (<os>, i/n)` runs one of the shards of the unit-tests step, four on Linux
+# (`Unit tests (ubuntu-latest, 1/4)` to `4/4`), so that a failed or cancelled shard blocks a merge
+# under its own name, and three on macOS (`Unit tests (macos-latest, 1/3)` to `3/3`). The macOS
+# jobs are not required checks: they run on a push to main, not on a pull request or a merge
+# group, and are release evidence under their names (#320). `Runner (<os>)` runs every other step but the release ones, `Release contents` runs the release
 # steps, and `PostgreSQL store` runs the postgresql store kind's tests against a service
 # container. Each sets up the exact toolchain release.yml names. On a pull request the
 # `Unit tests` and `Runner` jobs run only the steps jpdev.json maps the changed paths to
@@ -27,10 +28,11 @@ on:
   workflow_call:
 
 # A new push to a pull request cancels that pull request's run in progress. A push to main and a
-# merge group each have a group of their own commit, so no run of main, which a release takes as
-# its evidence, is ever cancelled or dropped as a pending duplicate.
+# merge group each have a group of their own, by event and commit, so no run of main, which a
+# release takes as its evidence, is ever cancelled, dropped as a pending duplicate or held behind
+# the merge group of the same commit.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -40,7 +42,7 @@ jobs:
   # The unit-tests step in shards (scripts/checks/unit-tests.sh, JPACK_UNIT_SHARD=i/n, which runs
   # row i of the script's table of n rows), each on a runner of its own. A shard builds the pinned
   # binaries its tests run (build-pinned) and runs its groups, two at once. Linux runs four shards
-  # and macOS three. The hosted macOS runners are shared by the organization's repositories, five
+  # and macOS three; the macOS shards only where the macOS legs run (the matrix below). The hosted macOS runners are shared by the organization's repositories, five
   # at once: on pull request #297's run two of its four macOS shards waited 4.7 and 6.6 minutes for
   # one while other repositories' macOS jobs held the rest. Three, with `Runner (macos-latest)`
   # beside them, keep this run's macOS jobs at four at once, and macOS, whose groups took 1850 s in
@@ -57,15 +59,12 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {os: ubuntu-latest, shard: 1, of: 4}
-          - {os: ubuntu-latest, shard: 2, of: 4}
-          - {os: ubuntu-latest, shard: 3, of: 4}
-          - {os: ubuntu-latest, shard: 4, of: 4}
-          - {os: macos-latest, shard: 1, of: 3}
-          - {os: macos-latest, shard: 2, of: 3}
-          - {os: macos-latest, shard: 3, of: 3}
+      # The macOS legs are not required checks of a pull request or the merge queue, and the shared
+      # macOS runners often take no job within 15 minutes, so a pull request and a merge group run
+      # the four Linux legs alone; a push to main runs all seven, under the names the release takes
+      # its evidence by (.github/ci-evidence.json, #320). A job's own `if` cannot read the matrix,
+      # so the matrix is chosen by the event; tools/test_ci_evidence.py reads both lists.
+      matrix: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && '{"include":[{"os":"ubuntu-latest","shard":1,"of":4},{"os":"ubuntu-latest","shard":2,"of":4},{"os":"ubuntu-latest","shard":3,"of":4},{"os":"ubuntu-latest","shard":4,"of":4}]}' || '{"include":[{"os":"ubuntu-latest","shard":1,"of":4},{"os":"ubuntu-latest","shard":2,"of":4},{"os":"ubuntu-latest","shard":3,"of":4},{"os":"ubuntu-latest","shard":4,"of":4},{"os":"macos-latest","shard":1,"of":3},{"os":"macos-latest","shard":2,"of":3},{"os":"macos-latest","shard":3,"of":3}]}') }}
     steps:
       # The whole history, so that --changed finds the merge base with the base branch.
       - uses: actions/checkout@v4
@@ -105,14 +104,15 @@ jobs:
 
   check:
     name: Runner (${{ matrix.os }})
-    # Beside the shards, not after them: each shard is a required check by its own name, so this
-    # job does not wait for them or repeat their results.
+    # Beside the shards, not after them: each shard is a check by its own name, so this job does
+    # not wait for them or repeat their results.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+      # As the shards: `Runner (macos-latest)` runs on a push to main, not on a pull request or a
+      # merge group (#320).
+      matrix: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && '{"os":["ubuntu-latest"]}' || '{"os":["ubuntu-latest","macos-latest"]}') }}
     steps:
       # The whole history, so that --changed finds the merge base with the base branch.
       - uses: actions/checkout@v4
