@@ -73,7 +73,10 @@ type Service struct {
 	profilesMu sync.RWMutex
 	// rootStat is the one status read of the bound input root that may be in
 	// flight (InputRootBinding).
-	rootStat           rootStatProbe
+	rootStat rootStatProbe
+	// removeAll removes the private directory of a refused release check
+	// (preview); os.RemoveAll when nil, which only a test replaces.
+	removeAll          func(string) error
 	registeredProfiles atomic.Pointer[[]InputProfile]
 	unhealthy          atomic.Bool
 	background         sync.WaitGroup

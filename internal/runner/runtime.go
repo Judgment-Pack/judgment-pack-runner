@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -256,6 +257,23 @@ func (s *Service) preview(ctx context.Context, req PreviewRequest) (Release, err
 	}
 	r.Config = releaseConfig(req.RequireComparableFacts)
 	dir := filepath.Join(s.cfg.Dir, "releases", r.ID)
+	// No release record names this directory until the release is saved, so
+	// nothing would ever read or remove the directory of a check that ends in
+	// a refusal or an error: it is removed once the answer is decided. A
+	// removal that fails does not change the answer, and is logged.
+	saved := false
+	defer func() {
+		if saved {
+			return
+		}
+		remove := s.removeAll
+		if remove == nil {
+			remove = os.RemoveAll
+		}
+		if e := remove(dir); e != nil {
+			log.Printf("runner: the private directory of the refused release check %s was not removed: %v", r.ID, e)
+		}
+	}()
 	if err := privateDir(dir); err != nil {
 		return r, err
 	}
@@ -320,7 +338,9 @@ func (s *Service) preview(ctx context.Context, req PreviewRequest) (Release, err
 	if e := fourReleaseDigestible(r); e != nil {
 		return Release{}, e
 	}
-	return r, s.saveReleaseBy(requesterFrom(ctx), r)
+	err = s.saveReleaseBy(requesterFrom(ctx), r)
+	saved = err == nil
+	return r, err
 }
 func (s *Service) evaluate(ctx context.Context, r Release, input Input, dir string, rehearsal bool) (json.RawMessage, json.RawMessage, []byte, *RunBinding, error) {
 	if !rehearsal && s.cfg.ExecutorAdmission != nil {
