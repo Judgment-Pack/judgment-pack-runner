@@ -280,6 +280,13 @@ names a next reference fails its occurrence and leaves the cursor.
     is read again from its own start because it keeps its end. A change read
     has none to keep, and the value its position was kept beside may have
     expired as well, so `first` is the one reference that can be asked.
+    "Once" is once for an occurrence. A source whose references expire
+    sooner than the job's runs follow one another answers `410` to every
+    kept position: each run then starts again from `first`, records the first
+    `maxPages` pages again, and the cursor never moves. Runner does not
+    detect this across runs; every such read says `fullReRead`, which is
+    the sign to watch for, and the remedy is a shorter interval between
+    runs or a larger `maxPages`.
   - *No progress.* A read the bound ends, whose cursor keeps a position, and
     whose last page names a reference the read began from or has followed,
     fails the occurrence (`read-failed`, class `preparation`) and leaves the
@@ -288,6 +295,9 @@ names a next reference fails its occurrence and leaves the cursor.
     makes the next run follow it, and every run would then read the same
     pages. This holds for a window's position as for a change cursor's. A
     cursor that names no position is held at the bound as before.
+    The check is within one read: the references it holds are the one the
+    read's first request carried and those the read followed. A feed whose
+    references come round again over several runs is not detected.
 - **A change read without a reference.** A change cursor's read that ends at
   `no-next` reads the next run's reference at `reference` in the last page: a
   string of 1 to 8192 bytes. A last page that names none there (absent, `null`,
