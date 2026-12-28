@@ -9,16 +9,17 @@ import (
 	"testing"
 )
 
-// The Spec's format 4.1.0 vectors (RFC 0033, in Review), copied byte for
-// byte at its commit 0d5bdea79cea2f2c00fd2c802bac476e6386c002
+// The Spec's format 4.1.0 vectors (RFC 0033, accepted, of specVersion
+// 0.6.0), copied byte for byte at its tag v0.6.0, commit
+// 5c2367280813763a8ca7731c57b3ca8b23b6f7d7
 // (vectors/dialect-format-4.1).
 const format41Vectors = "../../vectors/dialect-format-4.1/spec"
 
 // The SHA-256 of each top-level file at that commit, taken from the Spec's
 // bytes (git show), not from anything this repository computes.
 var format41Pins = map[string]string{
-	"README.md":     "b3926effd1618a6edbf63b034825b5fa3eb44bb34e52e0fdf2890a776e03664e",
-	"manifest.json": "bab3c8d5d684fa8d2bbfdae6d4e6918ca23d30260c48809714df8882edeadebc",
+	"README.md":     "72bb1715d732db2124857ee0cafdd971b0da88414532b1ca0f20332a7d7c9e00",
+	"manifest.json": "b20a073f9b1ca87dcbd52660e191576f950e81779a93a7bb7ff8d8f3b8499986",
 }
 
 func format41File(t *testing.T, name string) []byte {

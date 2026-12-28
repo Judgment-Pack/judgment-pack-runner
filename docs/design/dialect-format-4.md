@@ -103,18 +103,18 @@ over it; Core §4.1's 256-character row does not apply to it.
 
 ## 4. Results against the Spec's vectors
 
-The Spec's `conformance/dialect/format-4/` at
-`561b2a7245cf6ee13cb5be78da9c7a89f9adcdef` is vendored byte for byte under
-`vectors/dialect-format-4/spec`, its three top-level files held to the Spec
+The Spec's `conformance/dialect/format-4/` at its tag `v0.6.0`,
+`5c2367280813763a8ca7731c57b3ca8b23b6f7d7` (#314; before, v0.5.2's `561b2a7`), is
+vendored byte for byte under `vectors/dialect-format-4/spec`, its three top-level files held to the Spec
 commit's digests and every end-to-end file to the manifest's.
 
 | set | through the verifier | through the package |
 |---|---|---|
 | end-to-end `case-rule-no-sources` | report, digests, outcomes and derivations exact | preparation byte for byte, digest `sha256:a8688b12…` |
 | end-to-end `source-rule` | report, digests, outcomes and derivations exact | `sources-unread`, as designed |
-| 167 rows | 167 agree | 162 agree; 5 of format `3.0.0` (two naming a source) are not read, as designed |
+| 171 rows | 171 agree | 166 agree; 5 of format `3.0.0` (two naming a source) are not read, as designed |
 
-The rows are 151 framed by the README's base dialect, 9 whole documents of
+The rows are 155 framed by the README's base dialect, 9 whole documents of
 format `4.0.0`, 5 of format `3.0.0`, an integer `version` of 4 and a selector
 of two parts. No row of format `4.0.0` names a source, so `source-rule` is the
 only coverage of a source's rule of version `2.0.0`.
@@ -139,11 +139,20 @@ case while several batches share one dialect, run once under `-race`.
   dialect of at most 262144 bytes, as the Spec's reader does
   (`admit_envelope`); a larger one is `input-over-bound` whatever it
   declares. §11's text does not give that size; the Spec's reader does.
-- **Records.** The Spec stages both formats in a workflow stage and in a
-  recording for `0.6.0` (spec `0d5bdea`, issue #326); hence §2. A workflow
-  stage of either format is run and frozen with RFC 0020 section 1's release
-  digest ([draft-workflow.md](draft-workflow.md), #300); the offline workflow
-  reader refuses it `version-unread` until the format is accepted.
+- **Records.** The Spec takes both formats into a workflow stage and a
+  recording in `0.6.0` (staged at spec `0d5bdea`, issue #326; released at
+  `v0.6.0`); hence §2. A workflow stage of either format is run and frozen
+  with RFC 0020 section 1's release digest ([draft-workflow.md](draft-workflow.md),
+  #300). Runner's offline workflow reader still refuses a recording that holds
+  one `version-unread`, where the Spec's reader of `0.6.0` admits the stage's
+  selector: of the Spec's `workflow-format-4` vectors at `v0.6.0`, the one
+  answer where the two differ, held by
+  `TestWorkflowStagesOfFormat4AgreeWithTheSpecVectors` so that a change is
+  seen (#314). The stage's form agrees, a terminal stage's `selection`
+  refused `input-malformed`. Reading recordings of `0.6.0` with the Spec's
+  recording readers is the Spec's open follow-up. Runner's recordings of both
+  formats, valid against the recording schema of version 2, are
+  `vectors/recording-format-4`.
 - **A copy's basis in format `3.0.0`.** §6.2 gives a copy's `basis` as "every
   entry's `Q` … distinct, ordered by code point". Runner's copy of format
   `3.0.0` keeps a pointer once per entry, in code point order, and is left
@@ -168,7 +177,7 @@ found by bisection over the fixed-point sine as §2.2.5 gives it.
 
 ## 7. Format 4.1.0: a paged source
 
-Runner reads the proposed format `4.1.0` (the Spec's RFC 0033, in Review),
+Runner reads format `4.1.0` (the Spec's RFC 0033, accepted for `0.6.0`),
 format `4.0.0` with a paged `operation` source, where it reads format `4.0.0`:
 in `verify-preparation` alone (`internal/runner/dialect_format41.go`). The
 reading is by the same maintainer as the Spec's reference reader: it is not an
@@ -206,17 +215,17 @@ independent implementation, and no conformance claim is made of it.
 - The `sdk/dialect` package is unchanged: it refuses a dialect that names a
   source, `sources-unread`, so every paged dialect.
 
-The Spec's `conformance/dialect/format-4.1/` at
-`7510ea12d7079b60073aac498ca9c21ec1362cd4` is vendored byte for byte under
+The Spec's `conformance/dialect/format-4.1/` at its tag `v0.6.0`,
+`5c2367280813763a8ca7731c57b3ca8b23b6f7d7` (#314), is vendored byte for byte under
 `vectors/dialect-format-4.1/spec`, its two top-level files held to the Spec
 commit's digests and every vector's files to the manifest's
-(`internal/runner/dialect_format41_test.go`). Of the 88 vectors, 87 agree:
+(`internal/runner/dialect_format41_test.go`). Of the 90 vectors, 89 agree:
 the result and its code, and of a reading the digest, the facts, each named
 outcome with its `paging`, the cites in order and the unsigned parameters.
 `paged-research-in-paged-session` is not read: its research source writes the
 typed `results` contract, which Runner's research reading does not read, so
 its dialect is refused `input-malformed` before the paged session is
-reached. The rule it checks is the one `paged-session-shared` checks for an
+reached, where the Spec answers the finding `acquisition-sessions`. The rule it checks is the one `paged-session-shared` checks for an
 unpaged source, in the same place (`admit`, `prepareV2Mode`).
 
 Nothing here prepares a paged source for a run: a run's acquisition, the

@@ -12,18 +12,18 @@ import (
 )
 
 // The Spec's dialect-recording schema version 2 (RFC 0018's amendment of
-// 2026-11-15, staged for 0.6.0) and its staged vectors, copied byte for byte
-// at its commit 0d5bdea79cea2f2c00fd2c802bac476e6386c002
+// 2026-11-15, released with 0.6.0) and its vectors, copied byte for byte
+// at its tag v0.6.0, commit 5c2367280813763a8ca7731c57b3ca8b23b6f7d7
 // (vectors/dialect-recording-2).
 const recording2Dir = "../../vectors/dialect-recording-2/spec"
 
 // The SHA-256 of each file at that commit, taken from the Spec's bytes (git
 // show), not from anything this repository computes.
 var recording2Pins = map[string]string{
-	"schema/preparation.schema.json": "e2994ee2507eb833a67a98c782ea1d4b8df3556b07fcdfb0867840a3f08bbbad",
-	"schema/export.schema.json":      "0f8bc6f1b8b6410915f07b58e8e8072b7030d5acc09afed864b9aaecb7ddc039",
-	"vectors/README.md":              "68ac389647cf68321f2f6bda9f552a7047624a09152ceb5842f4e0c90f15d601",
-	"vectors/manifest.json":          "aaf019edac9e97d2d940a12a57af597d711305996fc82b21d9bb71283354c8ea",
+	"schema/preparation.schema.json": "ecf216d468699fade10068130b897ff60915151d311ad1b0f029f2f7d5074345",
+	"schema/export.schema.json":      "971ac8c4f79bc0bb78b9a72e7e565456455276b8ff2e86039b02b4680b0be1fb",
+	"vectors/README.md":              "ccc1a756c519843bb8867a9ba077d50c754d12ff58551f319d35a042806c93ae",
+	"vectors/manifest.json":          "5a56fab799089ea3b6b200a0c78281b948bed05ede0d9489394469ead4d3a277",
 }
 
 func recording2File(t *testing.T, name string) []byte {

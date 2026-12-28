@@ -22,7 +22,7 @@ import (
 	"github.com/Judgment-Pack/judgment-pack-runner/sdk/dialect"
 )
 
-// spec is the Spec's staged format 4.0.0 vectors, copied byte for byte
+// spec is the Spec's format 4.0.0 vectors of v0.6.0, copied byte for byte
 // (vectors/dialect-format-4/README.md). Every expected value in them was
 // written by hand in the Spec; nothing here is recorded from this package.
 const spec = "../../vectors/dialect-format-4/spec"
