@@ -1,9 +1,10 @@
-# Dialect format 4.0.0 vectors (staged, proposed)
+# Dialect format 4.0.0 vectors
 
-`spec/` holds the Spec's hand-written vectors for the proposed dialect format `4.0.0`
+`spec/` holds the Spec's hand-written vectors for dialect format `4.0.0` of `specVersion` `0.6.0`
 (`spec/dialect.md` §2.2), copied byte for byte from the Spec repository's
-`conformance/dialect/format-4/` at commit `561b2a7245cf6ee13cb5be78da9c7a89f9adcdef` (the Spec's
-v0.5.2): its `README.md`, `manifest.json`, the 167 rows of `vectors.json` and the two end-to-end
+`conformance/dialect/format-4/` at its tag `v0.6.0`, commit `5c2367280813763a8ca7731c57b3ca8b23b6f7d7`
+(issue #314; before, v0.5.2's commit `561b2a7`): its `README.md`, `manifest.json`, the 171 rows of
+`vectors.json` and the two end-to-end
 vectors `case-rule-no-sources/` and `source-rule/`. Nothing here was recorded from the Runner's
 code: every expected answer is the Spec's, written by hand. Their relative links point into the Spec
 repository, not this one.

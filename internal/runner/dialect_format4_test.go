@@ -14,16 +14,17 @@ import (
 	sdkdialect "github.com/Judgment-Pack/judgment-pack-runner/sdk/dialect"
 )
 
-// The Spec's format 4.0.0 vectors, copied byte for byte at its commit
-// 561b2a7245cf6ee13cb5be78da9c7a89f9adcdef (vectors/dialect-format-4).
+// The Spec's format 4.0.0 vectors, of specVersion 0.6.0, copied byte for
+// byte at its tag v0.6.0, commit 5c2367280813763a8ca7731c57b3ca8b23b6f7d7
+// (vectors/dialect-format-4).
 const format4Vectors = "../../vectors/dialect-format-4/spec"
 
 // The SHA-256 of each top-level file at that commit, taken from the Spec's
 // bytes (git show), not from anything this repository computes.
 var format4Pins = map[string]string{
-	"README.md":     "8db691c9c15c3aa18a2fd45f70af53f2c2c23173483c2def415d9c39d24cbf74",
-	"manifest.json": "6155951b8f4bcfc239d7ee88cd5fb400b415b763c889128cc2cf2aabe3afda3a",
-	"vectors.json":  "6be9f966999613a8bc2167d1142a4de2f5bf280f5e07ef79671ff223a668983e",
+	"README.md":     "16c40c945379cebc8a358fe80ce29878520b5f5f5c9128a09303be06368299d9",
+	"manifest.json": "4c787a509fe7fbdb10cffa66d3a3997025944a0467fce96cbbe198aadbf44a1a",
+	"vectors.json":  "37b3b646fa00e2156d72ed412e9e887ef6a785bed457d1cae9a7a88cd7bb1d41",
 }
 
 func format4File(t *testing.T, name string) []byte {
@@ -219,7 +220,7 @@ func sameJSONValue(t *testing.T, a, b any) bool {
 	return bytes.Equal(canonTest(t, encode(a)), canonTest(t, encode(b)))
 }
 
-// Every one of the Spec's 167 rows, through verify-preparation's reader and
+// Every one of the Spec's 171 rows, through verify-preparation's reader and
 // through the sdk/dialect package, each held to the row's hand-written
 // answer, as the Spec's own test reads them (test_every_row).
 func TestFormat4Rows(t *testing.T) {
@@ -228,8 +229,8 @@ func TestFormat4Rows(t *testing.T) {
 	at, err := time.Parse("2006-01-02T15:04:05Z", verifiedAt)
 	must(t, err)
 	rows := document["cases"].([]any)
-	if len(rows) != 167 {
-		t.Fatalf("expected the Spec's 167 rows, read %d", len(rows))
+	if len(rows) != 171 {
+		t.Fatalf("expected the Spec's 171 rows, read %d", len(rows))
 	}
 	seen := map[string]bool{}
 	ran, packaged := 0, 0
@@ -349,8 +350,8 @@ func TestFormat4Rows(t *testing.T) {
 			ran++
 		})
 	}
-	if ran != 167 {
-		t.Fatalf("ran %d of the 167 rows", ran)
+	if ran != 171 {
+		t.Fatalf("ran %d of the 171 rows", ran)
 	}
 	t.Logf("format 4.0.0 rows: %d run through the verifier, %d also read by the package (the rest name a source, or are of format 3.0.0)", ran, packaged)
 }

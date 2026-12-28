@@ -119,6 +119,7 @@ unit_go() {
   JPACK_RETAINED_TEST_BIN="$bin/jpack-retained" \
   JPACK_COVERS_TEST_BIN="$bin/jpack-covers" \
   JPACK_CORE050_TEST_BIN="$bin/jpack-core050" \
+  JPACK_CORE060_TEST_BIN="$bin/jpack-core060" \
   JPACK_EARLIER_TEST_BIN="$bin/jpack-earlier" \
   JPACK_GATEWAY_TEST_BIN="$bin/gateway" \
   JPACK_MCP_ADAPTER_TEST_BIN="$bin/adapter-mcp" \

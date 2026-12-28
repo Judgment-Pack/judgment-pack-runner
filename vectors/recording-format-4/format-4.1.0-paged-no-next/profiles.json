@@ -1,0 +1,1 @@
+[{"id":"vendors","publicKey":"16488bb3bd678285bbf85d7660d2ae7ef2b9f0a3fdbc20db852ddc9717ba399c","class":"record","source":"postgres/live","authority":"test","shape":"mcp","adapter":{"name":"dbhub","version":"1.2.3","digest":"sha256:ea83dcbd091666f3d176ac33faf2b3e43784580c4c509f49abef53690e3ff2a4"},"endpoint":"postgresql://vendor-records","tools":["execute_sql","lookup"]}]

@@ -278,9 +278,10 @@ func (s *Service) preview(ctx context.Context, req PreviewRequest) (Release, err
 		return r, err
 	}
 	// Before the Runtime is given a pack it may not read: a pack that declares
-	// Core 0.5.0 is checked only by a Runtime that says it evaluates it.
-	if doc.SpecVersion == core050 {
-		if err := s.runtimeEvaluatesCore050(ctx, dir); err != nil {
+	// Core 0.5.0 or 0.6.0 is checked only by a Runtime that says it evaluates
+	// that version.
+	if refusal, asked := laterCoreUnsupported[doc.SpecVersion]; asked {
+		if err := s.runtimeEvaluatesCore(ctx, dir, doc.SpecVersion, refusal); err != nil {
 			return r, err
 		}
 	}
@@ -428,21 +429,23 @@ func evaluateWith(ctx context.Context, bin string, r Release, input Input, dir s
 // exactly: specVersion selects it, and nothing else does. Runner admits the
 // pinned Runtime's experimental 0.2.0-draft contract and its Core 0.3.0
 // contract, on ordinary and selected retained-column runs alike (#188), and
-// its Core 0.5.0 contract on ordinary runs only (#232). A pack is never
-// evaluated under another version than the one it declares: a 0.2.0-draft or
-// 0.3.0 pack is not upgraded, and the Runtime's answer must name the declared
-// version (evaluatorSpecMatches). A selected run admits 0.3.0 only under the
-// installed selection, as it did before ordinary runs did, and never 0.5.0:
-// the retained-column companion it installs (Spec v0.3.0) is written against
-// Core 0.3.0. Every other version, the unreleased working selector
-// 0.4.0-draft and 0.4.0 among them, is refused.
+// its Core 0.5.0 (#232) and 0.6.0 (#315) contracts on ordinary runs only. A
+// pack is never evaluated under another version than the one it declares: a
+// 0.2.0-draft, 0.3.0 or 0.5.0 pack is not upgraded, nor a 0.5.0 pack read as
+// 0.6.0, though the two Cores' rules are the same, and the Runtime's answer
+// must name the declared version (evaluatorSpecMatches). A selected run
+// admits 0.3.0 only under the installed selection, as it did before ordinary
+// runs did, and never 0.5.0 or 0.6.0: the retained-column companion it
+// installs (Spec v0.3.0) is written against Core 0.3.0. Every other version,
+// the unreleased working selector 0.4.0-draft and 0.4.0 among them, is
+// refused.
 func supportedEvaluatorSpec(version string, selection *ConversionContract) bool {
 	switch version {
 	case "0.2.0-draft":
 		return true
 	case "0.3.0":
 		return selection == nil || selection.validate("document-validation", "preview", "preparation") == nil
-	case core050:
+	case core050, core060:
 		return selection == nil
 	}
 	return false
@@ -450,61 +453,83 @@ func supportedEvaluatorSpec(version string, selection *ConversionContract) bool 
 
 // core050 is the Core version Spec v0.5.0 released, with annotations and
 // value sets. It is evaluated only by a Runtime whose own version answer says
-// so (runtimeEvaluatesCore050).
+// so (runtimeEvaluatesCore).
 const core050 = "0.5.0"
 
-// selectedCore050Refusal is the refusal of a pack that declares Core 0.5.0 on
-// the selected retained-column path, which evaluates 0.2.0-draft and 0.3.0
-// only.
-const selectedCore050Refusal = `The selected retained-column path evaluates packs that declare specVersion 0.2.0-draft or 0.3.0, the Core its companion (Spec v0.3.0) is written against; this pack declares "0.5.0", which this runner evaluates on ordinary runs only.`
+// core060 is the Core version Spec v0.6.0 released. Its rules are 0.5.0's
+// (the Spec's v0.6.0 release notes): the selector alone moved. It is
+// evaluated only by a Runtime whose own version answer says so
+// (runtimeEvaluatesCore), as 0.5.0 is; a Runtime that reads 0.5.0 does not
+// thereby read 0.6.0.
+const core060 = "0.6.0"
 
-// errCore050Unsupported refuses a release check of a pack that declares Core
-// 0.5.0 on a pinned Runtime that does not say it evaluates it. It is what the
-// Runtime lacks, not a defect of the pack.
-var errCore050Unsupported = bad("runtime_core_unsupported", `This pack declares specVersion "0.5.0", and the pinned Runtime does not say that it reads and evaluates it: its version answer must list 0.5.0 among its supportedSpecVersions and as an evaluator capability that is not staged and supports the base profile. Runtime 0.44.0 and later do. Pin such a Runtime, or check a pack that declares 0.2.0-draft or 0.3.0.`)
+// selectedLaterCoreRefusal is the refusal of a pack that declares Core 0.5.0
+// or 0.6.0 on the selected retained-column path, which evaluates 0.2.0-draft
+// and 0.3.0 only. The 0.5.0 one has the bytes it had before 0.6.0 was
+// admitted.
+func selectedLaterCoreRefusal(declared string) string {
+	return `The selected retained-column path evaluates packs that declare specVersion 0.2.0-draft or 0.3.0, the Core its companion (Spec v0.3.0) is written against; this pack declares "` + declared + `", which this runner evaluates on ordinary runs only.`
+}
 
-// runtimeEvaluatesCore050 asks the pinned Runtime, invoked in dir, whether it
-// reads and evaluates Core 0.5.0. Its own version answer reports the two
-// separately: it must list 0.5.0 among the document versions it reads
+// errCore050Unsupported and errCore060Unsupported refuse a release check of a
+// pack that declares Core 0.5.0 or 0.6.0 on a pinned Runtime that does not
+// say it evaluates that version. It is what the Runtime lacks, not a defect
+// of the pack. The 0.5.0 one has the bytes it had before 0.6.0 was admitted.
+var (
+	errCore050Unsupported = bad("runtime_core_unsupported", `This pack declares specVersion "0.5.0", and the pinned Runtime does not say that it reads and evaluates it: its version answer must list 0.5.0 among its supportedSpecVersions and as an evaluator capability that is not staged and supports the base profile. Runtime 0.44.0 and later do. Pin such a Runtime, or check a pack that declares 0.2.0-draft or 0.3.0.`)
+	errCore060Unsupported = bad("runtime_core_unsupported", `This pack declares specVersion "0.6.0", and the pinned Runtime does not say that it reads and evaluates it: its version answer must list 0.6.0 among its supportedSpecVersions and as an evaluator capability that is not staged and supports the base profile. Runtime 0.54.0 and later do. Pin such a Runtime, or check a pack that declares 0.2.0-draft, 0.3.0 or 0.5.0.`)
+)
+
+// laterCoreUnsupported is, for each Core version a release check asks the
+// pinned Runtime about before it is given the pack, the refusal of a Runtime
+// that does not say it evaluates that version. A pack that declares any other
+// version is not asked about.
+var laterCoreUnsupported = map[string]error{core050: errCore050Unsupported, core060: errCore060Unsupported}
+
+// runtimeEvaluatesCore asks the pinned Runtime, invoked in dir, whether it
+// reads and evaluates Core version, 0.5.0 or 0.6.0, and answers refusal when
+// it does not say so. Its own version answer reports the two separately: it
+// must list version among the document versions it reads
 // (supportedSpecVersions), which its spec validate checks the pack against,
-// and an evaluator capability whose specVersion is exactly 0.5.0, that is not
-// staged (a stage member, as Runtime 0.43.0 wrote for its unreleased
+// and an evaluator capability whose specVersion is exactly version, that is
+// not staged (a stage member, as Runtime 0.43.0 wrote for its unreleased
 // 0.4.0-draft selector) and whose supportedProfiles lists base, the profile
 // Runner's packs are read under, which its evaluations and packs test run
-// under. An answer that cannot be read, or that does not list both, refuses;
-// neither is taken for a yes. The answer is read exactly: one with a
+// under. Another version listed, 0.5.0 for a 0.6.0 pack among them, is not
+// read as a yes. An answer that cannot be read, or that does not list both,
+// refuses; neither is taken for a yes. The answer is read exactly: one with a
 // duplicated member, or with a member whose name is one of these but for
 // case, refuses, since a reader that keeps another of the two, or that
 // matches names without case, could read a yes in it. Members the answer
 // adds beside these are not read. It is asked before the Runtime is given the
-// pack, so a Runtime that does not read 0.5.0 never reports the pack as
-// invalid. A pack that declares 0.2.0-draft or 0.3.0 is not asked about: its
-// release check is the one it had.
-func (s *Service) runtimeEvaluatesCore050(ctx context.Context, dir string) error {
+// pack, so a Runtime that does not read the version never reports the pack
+// as invalid. A pack that declares 0.2.0-draft or 0.3.0 is not asked about:
+// its release check is the one it had.
+func (s *Service) runtimeEvaluatesCore(ctx context.Context, dir, version string, refusal error) error {
 	out, err := s.invoke(ctx, s.runtime, dir, "evaluator-capabilities", "version", "--format", "json")
 	if err != nil {
-		return errCore050Unsupported
+		return refusal
 	}
 	tree, err := readInputJSONDepth(out, 64)
 	if err != nil {
-		return errCore050Unsupported
+		return refusal
 	}
 	answer, ok := versionMembers(tree, "outputVersion", "command", "status", "supportedSpecVersions", "evaluatorCapabilities")
-	if !ok || answer["outputVersion"] != "2" || answer["command"] != "version" || answer["status"] != "valid" || !listsString(answer["supportedSpecVersions"], core050) {
-		return errCore050Unsupported
+	if !ok || answer["outputVersion"] != "2" || answer["command"] != "version" || answer["status"] != "valid" || !listsString(answer["supportedSpecVersions"], version) {
+		return refusal
 	}
 	capabilities, _ := answer["evaluatorCapabilities"].([]any)
 	admitted := false
 	for _, entry := range capabilities {
 		capability, ok := versionMembers(entry, "specVersion", "stage", "supportedProfiles")
 		if !ok {
-			return errCore050Unsupported
+			return refusal
 		}
 		_, staged := capability["stage"]
-		admitted = admitted || capability["specVersion"] == core050 && !staged && listsString(capability["supportedProfiles"], "base")
+		admitted = admitted || capability["specVersion"] == version && !staged && listsString(capability["supportedProfiles"], "base")
 	}
 	if !admitted {
-		return errCore050Unsupported
+		return refusal
 	}
 	return nil
 }
@@ -542,12 +567,13 @@ func listsString(v any, want string) bool {
 // version Runner does not evaluate on the path the release check asks for: it
 // names the version the pack declares, when that is a short string, and the
 // versions Runner evaluates there. The selected retained-column path keeps the
-// refusal it had for every version but 0.5.0, which it refuses by name.
+// refusal it had for every version but 0.5.0 and 0.6.0, which it refuses by
+// name.
 func unsupportedEvaluatorSpec(declared string, selection *ConversionContract) string {
-	supported := "This runner evaluates packs that declare specVersion 0.2.0-draft, 0.3.0 or 0.5.0"
+	supported := "This runner evaluates packs that declare specVersion 0.2.0-draft, 0.3.0, 0.5.0 or 0.6.0"
 	if selection != nil {
-		if declared == core050 {
-			return selectedCore050Refusal
+		if declared == core050 || declared == core060 {
+			return selectedLaterCoreRefusal(declared)
 		}
 		supported = "This runner evaluates packs that declare specVersion 0.2.0-draft or 0.3.0"
 	}

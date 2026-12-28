@@ -1,0 +1,38 @@
+{
+  "producer": "TestRecordFormat4Recordings (internal/runner/recording_format4_test.go)",
+  "runtime": "the tested Runtime of scripts/checks/build-pinned.sh",
+  "schema": "https://judgmentpack.org/schema/dialect-recording/2/export.schema.json",
+  "recordings": [
+    {
+      "name": "format-4.0.0-case-rule",
+      "formatVersion": "4.0.0",
+      "releaseDigest": "sha256:2749e7166b0325353e317eae883daa493732adb007e2ce8c8e2043857615bb79",
+      "files": {
+        "export.json": "sha256:4fa70ab73f908a63b047b723ea82280d2fd861b2a6f3b1b8543604a9a024569c",
+        "profiles.json": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      }
+    },
+    {
+      "name": "format-4.1.0-paged-no-next",
+      "formatVersion": "4.1.0",
+      "pages": 3,
+      "end": "no-next",
+      "releaseDigest": "sha256:dead3ae28c891fe3060b39df17acf2c63d2bd3fa0d2ec4eb4f97d7fd9c309d77",
+      "files": {
+        "export.json": "sha256:1f23588e26dbd444ee03b05abbb37b89300aad9a4e4435123b901d5131b11ca7",
+        "profiles.json": "sha256:0f578ff973d27e090b7eb51db8ba4962b97f791c689bf8f237a36c1779fc6dd2"
+      }
+    },
+    {
+      "name": "format-4.1.0-paged-bound",
+      "formatVersion": "4.1.0",
+      "pages": 2,
+      "end": "bound",
+      "releaseDigest": "sha256:5879659e16ac03dfff0d9ecb09e22f261b0ed6c8f4d8fda265199d1416835060",
+      "files": {
+        "export.json": "sha256:a8ca1b3292aec77c5c5b0d27738f99068a8a222353a6019a46dc6d4a89360f39",
+        "profiles.json": "sha256:0c04b98621da18aabfa3dcb251088feaa053ab341ecf9706c2f95a1c2cd12747"
+      }
+    }
+  ]
+}

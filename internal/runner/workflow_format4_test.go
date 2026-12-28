@@ -11,21 +11,22 @@ import (
 )
 
 // The Spec's workflow stages of dialect formats 4.0.0 and 4.1.0 (RFC 0020,
-// the amendment proposal of 2026-11-15, staged for specVersion 0.6.0),
-// copied byte for byte at its commit 0d5bdea79cea2f2c00fd2c802bac476e6386c002
+// the amendment of 2026-11-15, of specVersion 0.6.0), copied byte for byte
+// at its tag v0.6.0, commit 5c2367280813763a8ca7731c57b3ca8b23b6f7d7
 // (vectors/workflow-format-4).
 const workflowFormat4Vectors = "../../vectors/workflow-format-4/spec"
 
 // The SHA-256 of each file at that commit, taken from the Spec's bytes (git
 // show), not from anything this repository computes.
 var workflowFormat4Pins = map[string]string{
-	"README.md":                       "2d23130de5d033393dd3ca2962a4a020366c8f19b3fbf8b972e101488a658820",
-	"manifest.json":                   "858ae84e73cbfcba4d54bd8e3934746d06866f1dd200e2631d75868b473ec392",
-	"stage-4.0.0.release.json":        "f885c319e58f2713e9fefba980e0b5efe29bf67951b34d333bb1f25daae493cb",
-	"stage-4.0.0.runner-release.json": "caf93fe15fa555d7fdc58f2c9dbb7c18e6318c68eff49e27b7d1c9789904bcc0",
-	"stage-4.0.0.workflow.json":       "c3eec9348f3f1df52d275de8c83633c55fe7312694d81f4df0d4709893686166",
-	"stage-4.1.0.release.json":        "00efefbdb04d0f1ad5f5e552a94b91aca54204cfb52de1c3506cd3e5049da46e",
-	"stage-4.1.0.workflow.json":       "e0e8251bdb01342de2222a6282ce0057edeb119ebfd3d7bf30be4b9e4b78306b",
+	"README.md":                                    "c93255da6e4a0a7d3ebbe6ef7d260db78f90a7429d8b771ff8c0f9e02805e6d7",
+	"manifest.json":                                "612fe95d2cb48e52c2ad68211a1be1b830d63b194ce075b2af83a13e9f076591",
+	"stage-4.0.0.release.json":                     "f885c319e58f2713e9fefba980e0b5efe29bf67951b34d333bb1f25daae493cb",
+	"stage-4.0.0.runner-release.json":              "caf93fe15fa555d7fdc58f2c9dbb7c18e6318c68eff49e27b7d1c9789904bcc0",
+	"stage-4.0.0.workflow.json":                    "7dcb31e8bcd7ca1155ccf4f84be4e5ecbfe1e89846d4630ffdc05e6baaf08ee5",
+	"stage-4.0.0-terminal-selection.workflow.json": "c3eec9348f3f1df52d275de8c83633c55fe7312694d81f4df0d4709893686166",
+	"stage-4.1.0.release.json":                     "00efefbdb04d0f1ad5f5e552a94b91aca54204cfb52de1c3506cd3e5049da46e",
+	"stage-4.1.0.workflow.json":                    "ecdc5440ad96b38f270c3323fb99ca22c19f09739c3bcd5a22b6a04dcba55582",
 }
 
 // The stages' dialects are the staged format vectors' own, which this
@@ -45,9 +46,10 @@ type workflowFormat4Case struct {
 	DialectDigest string `json:"dialectDigest"`
 	ReleaseDigest string `json:"releaseDigest"`
 	Expected      struct {
-		StagedSchema    string `json:"stagedSchema"`
-		PublishedSchema string `json:"publishedSchema"`
-		WorkflowReader  string `json:"workflowReader"`
+		Schema060      string `json:"schema-0.6.0"`
+		Schema050      string `json:"schema-0.5.0"`
+		WorkflowReader string `json:"workflowReader"`
+		Rule           string `json:"rule"`
 	} `json:"expected"`
 }
 
@@ -72,14 +74,19 @@ func workflowFormat4Dialect(t *testing.T, name string) []byte {
 }
 
 // TestWorkflowStagesOfFormat4AgreeWithTheSpecVectors holds Runner to each
-// of the Spec's three cases (vectors/workflow-format-4): the stage's dialect
+// of the Spec's four cases (vectors/workflow-format-4): the stage's dialect
 // is the one its reference pins, by the SHA-256 of its canon bytes, and is a
-// stage's dialect Runner admits; the stage is read, its reference of the
-// format; the release's digest is RFC 0020 section 1's, of the whole release
-// as retained, which the pinned typed encoding does not give; a release with
-// every member Runner retains is digested so from Runner's own encoding
-// too; and Runner's workflow reader, a 0.5.x reader of the selector, refuses
-// the stage version-unread.
+// stage's dialect Runner admits; the workflow document is read as the Spec's
+// workflow reader reads the stage's form (expected.workflowReader): a
+// terminal stage, which carries no selection, is admitted, its reference of
+// the format, and the terminal stage that carries one is refused
+// input-malformed, a selection belonging to producing stages only; the
+// release's digest is RFC 0020 section 1's, of the whole release as
+// retained, which the pinned typed encoding does not give; and a release
+// with every member Runner retains is digested so from Runner's own encoding
+// too. Runner's offline reader of a recording still refuses a stage of
+// either format version-unread, where the Spec's reader of 0.6.0 admits its
+// selector: the one disagreement, named in docs/design/dialect-format-4.md.
 func TestWorkflowStagesOfFormat4AgreeWithTheSpecVectors(t *testing.T) {
 	for name, pin := range workflowFormat4Pins {
 		if got := digest(workflowFormat4File(t, name)); got != "sha256:"+pin {
@@ -91,10 +98,10 @@ func TestWorkflowStagesOfFormat4AgreeWithTheSpecVectors(t *testing.T) {
 		Cases  []workflowFormat4Case `json:"cases"`
 	}
 	must(t, json.Unmarshal(workflowFormat4File(t, "manifest.json"), &manifest))
-	if manifest.Status != "staged" || len(manifest.Cases) != 3 {
-		t.Fatalf("the manifest is not the three staged cases: %s, %d", manifest.Status, len(manifest.Cases))
+	if manifest.Status != "hand-written, not a published conformance corpus" || len(manifest.Cases) != 4 {
+		t.Fatalf("the manifest is not the four cases of 0.6.0: %s, %d", manifest.Status, len(manifest.Cases))
 	}
-	agreed := 0
+	agreed, refused := 0, 0
 	for _, c := range manifest.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			dialect := workflowFormat4Dialect(t, c.Dialect)
@@ -105,27 +112,43 @@ func TestWorkflowStagesOfFormat4AgreeWithTheSpecVectors(t *testing.T) {
 			if m.FormatVersion != c.FormatVersion || digest(canonTest(t, dialect)) != c.DialectDigest || mappingV2Hash(m) != c.DialectDigest {
 				t.Fatalf("the dialect is not the one the manifest pins: %s %s %s", m.FormatVersion, digest(canonTest(t, dialect)), mappingV2Hash(m))
 			}
-			// The stage is read, as the staged schema admits it
-			// (expected.stagedSchema), its reference the dialect's. Two
-			// members are set aside, which the schema admits and the
-			// document does not hold to the prose: its sample, which the
-			// Spec's reader test sets aside for the stage's form too and
-			// Runner's executor does not read yet, in any format (issue
-			// #170); and its selection, which spec/workflow.md gives only a
-			// stage another stage consumes, and this stage is the
-			// workflow's one, its result: Runner refuses that as the prose
-			// does.
+			// Each stage is valid against the schema of 0.6.0 and not
+			// against 0.5.0's; Runner holds the form the schema cannot see.
+			if c.Expected.Schema060 != "valid" || c.Expected.Schema050 != "invalid" {
+				t.Fatal("the manifest's schema answers are not 0.6.0's:", c.Expected.Schema060, c.Expected.Schema050)
+			}
+			// The stage's sample is set aside, which the schema admits and
+			// the Spec's reader test sets aside for the stage's form too:
+			// Runner's executor does not read it yet, in any format (issue
+			// #170). The document is then read as the offline reader reads
+			// a recording's workflow.json, its refusal that reader's code.
 			workflow := workflowFormat4File(t, c.Workflow)
 			form := decoded(t, workflow).(map[string]any)
 			stage := form["stages"].([]any)[0].(map[string]any)
 			delete(stage, "sample")
-			if _, _, err := readWorkflow(encode(form)); !errors.Is(err, errWorkflowForm) {
-				t.Fatal("a terminal stage's selection is read:", err)
-			}
-			delete(stage, "selection")
 			doc, _, err := readWorkflow(encode(form))
-			if err != nil || c.Expected.StagedSchema != "valid" {
-				t.Fatal("the stage is not read:", err, c.Expected.StagedSchema)
+			switch c.Expected.WorkflowReader {
+			case "admitted":
+				if _, carries := stage["selection"]; carries || err != nil {
+					t.Fatal("the terminal stage is not admitted, or carries a selection:", err, carries)
+				}
+			case codeMalformed:
+				// spec/workflow.md section 3: a selection belongs to a stage
+				// another stage consumes, and this stage is the workflow's
+				// one, its result. Without it the stage is read.
+				if !errors.Is(err, errWorkflowForm) || workflowReferenceError(err) != workflowRefusal(c.Expected.WorkflowReader) || c.Expected.Rule != "selection belongs to producing stages only" {
+					t.Fatalf("a terminal stage's selection is not refused %s: %v", c.Expected.WorkflowReader, err)
+				}
+				if _, carries := stage["selection"]; !carries {
+					t.Fatal("the refused stage carries no selection")
+				}
+				delete(stage, "selection")
+				if doc, _, err = readWorkflow(encode(form)); err != nil {
+					t.Fatal("the stage is not read without its selection:", err)
+				}
+				refused++
+			default:
+				t.Fatal("the manifest expects an answer Runner does not name:", c.Expected.WorkflowReader)
 			}
 			ref := doc.Stages[0].Dialect
 			if ref.Digest != c.DialectDigest || !workflowDialectMatches(ref, m) {
@@ -158,16 +181,21 @@ func TestWorkflowStagesOfFormat4AgreeWithTheSpecVectors(t *testing.T) {
 					t.Fatalf("Runner's encoding of the release digests to %s (%v), the manifest's %s", got, err, c.ReleaseDigest)
 				}
 			}
-			// The workflow reader stays a 0.5.x reader of the selector until
-			// the format is accepted (RFC 0020, What stays open).
-			if c.Expected.WorkflowReader != "version-unread" || !workflowReaderUnreadVersion("workflow.json", decoded(t, workflow)) || !workflowReaderUnreadVersion("stages/"+doc.Stages[0].ID+"/dialect.json", decoded(t, dialect)) {
-				t.Fatal("the workflow reader reads the stage, or the manifest expects it to")
+			// The disagreement: Runner's offline reader of a recording is a
+			// 0.5.x reader of the selector and refuses either format
+			// version-unread before it reads the workflow's form, where the
+			// Spec's reader of 0.6.0 admits the selector. Reading a
+			// recording of 0.6.0 is the Spec's open follow-up (the RFC 0018
+			// amendment of 2026-11-15); until Runner reads one, this holds
+			// the refusal, so that a change to it is seen here.
+			if !workflowReaderUnreadVersion("workflow.json", decoded(t, workflow)) || !workflowReaderUnreadVersion("stages/"+doc.Stages[0].ID+"/dialect.json", decoded(t, dialect)) {
+				t.Fatal("the offline reader reads the stage's selector: the disagreement this test names is gone")
 			}
 			agreed++
 		})
 	}
-	if agreed != len(manifest.Cases) {
-		t.Fatalf("%d of %d cases agree", agreed, len(manifest.Cases))
+	if agreed != len(manifest.Cases) || refused != 1 {
+		t.Fatalf("%d of %d cases agree, %d refused", agreed, len(manifest.Cases), refused)
 	}
 }
 
