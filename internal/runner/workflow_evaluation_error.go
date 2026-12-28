@@ -1,10 +1,22 @@
 package runner
 
+import "encoding/json"
+
 // Reads the pinned Runtime output-v2 envelope; it does not infer a Core class
 // from diagnostic text, a process exit status or a missing result. Keep exact
 // stdout bytes separately, including their final newline, after this check.
-func workflowEvaluationError(raw []byte) bool {
+// The envelope names the Core version the stage's pack declares, exactly as an
+// ordinary run holds it (evaluatorSpecMatches): pack is that pack's JSON, and
+// an envelope that names another version, or a pack whose version Runner does
+// not evaluate, is not an evaluation error.
+func workflowEvaluationError(raw, pack []byte) bool {
 	if len(raw) == 0 || len(raw) > maxOutput {
+		return false
+	}
+	var declared struct {
+		SpecVersion string `json:"specVersion"`
+	}
+	if json.Unmarshal(pack, &declared) != nil || !supportedEvaluatorSpec(declared.SpecVersion, nil) {
 		return false
 	}
 	value, err := readInputJSONDepth(raw, 64)
@@ -26,7 +38,7 @@ func workflowEvaluationError(raw []byte) bool {
 		return false
 	}
 	failure, ok := workflowObject(object["evaluationError"], "class", "phase", "evaluatorSpecVersion")
-	if !ok || failure["evaluatorSpecVersion"] != "0.2.0-draft" {
+	if !ok || failure["evaluatorSpecVersion"] != declared.SpecVersion {
 		return false
 	}
 	switch failure["class"] {

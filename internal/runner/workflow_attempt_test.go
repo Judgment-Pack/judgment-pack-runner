@@ -148,9 +148,37 @@ func TestWorkflowFinishedAttemptReplaysRealRuntimeInputs(t *testing.T) {
 		t.Fatal("foreign case admitted")
 	}
 }
+
+// The envelope names the Core version the stage's pack declares, whichever
+// admitted version that is; it is never held to the draft alone (#234).
+func TestWorkflowEvaluationErrorIsHeldToTheDeclaredCoreVersion(t *testing.T) {
+	envelope := func(spec string) []byte {
+		return []byte(`{"outputVersion":"2","tool":{"name":"jpack","version":"0.54.0"},"command":"experimental evaluate","status":"error","evaluationError":{"class":"malformed-input","phase":"preflight","evaluatorSpecVersion":"` + spec + `"},"diagnostics":[]}` + "\n")
+	}
+	pack := func(spec string) []byte { return []byte(`{"specVersion":"` + spec + `"}`) }
+	for _, spec := range []string{"0.2.0-draft", "0.3.0", "0.5.0"} {
+		if !workflowEvaluationError(envelope(spec), pack(spec)) {
+			t.Fatal("evaluation error under its own declared version refused", spec)
+		}
+		for _, other := range []string{"0.2.0-draft", "0.3.0", "0.5.0"} {
+			if other != spec && workflowEvaluationError(envelope(other), pack(spec)) {
+				t.Fatal("envelope naming another version admitted", spec, other)
+			}
+		}
+	}
+	for _, spec := range []string{"0.4.0-draft", "0.4.0", "", "9.9.9"} {
+		if workflowEvaluationError(envelope(spec), pack(spec)) {
+			t.Fatal("version Runner does not evaluate admitted", spec)
+		}
+	}
+	if workflowEvaluationError(envelope("0.3.0"), nil) || workflowEvaluationError(envelope("0.3.0"), []byte(`{`)) {
+		t.Fatal("envelope admitted without a readable pack")
+	}
+}
+
 func TestWorkflowEvaluationErrorRequiresCompleteCoreEnvelope(t *testing.T) {
 	raw := []byte(`{"outputVersion":"2","tool":{"name":"jpack","version":"0.34.0"},"command":"experimental evaluate","status":"error","evaluationError":{"class":"malformed-input","phase":"preflight","evaluatorSpecVersion":"0.2.0-draft"},"diagnostics":[]}` + "\n")
-	if !workflowEvaluationError(raw) {
+	if !workflowEvaluationError(raw, []byte(`{"specVersion":"0.2.0-draft"}`)) {
 		t.Fatal("valid complete envelope refused")
 	}
 	for _, bad := range [][]byte{
@@ -161,7 +189,7 @@ func TestWorkflowEvaluationErrorRequiresCompleteCoreEnvelope(t *testing.T) {
 		bytes.TrimSuffix(raw, []byte("}\n")),
 		[]byte(`{"message":"malformed-input"}`),
 	} {
-		if workflowEvaluationError(bad) {
+		if workflowEvaluationError(bad, []byte(`{"specVersion":"0.2.0-draft"}`)) {
 			t.Fatal("invalid envelope admitted", string(bad))
 		}
 	}
